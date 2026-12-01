@@ -39,21 +39,33 @@ type Handoff struct {
 type Store interface {
 	SaveToken(ctx context.Context, token string, info TokenInfo, ttl time.Duration) error
 	LookupToken(ctx context.Context, token string) (TokenInfo, bool, error)
+	LookupTokenExact(ctx context.Context, token string) (TokenInfo, bool, error)
 	SaveHandoff(ctx context.Context, token string, h Handoff, ttl time.Duration) error
 	LoadHandoff(ctx context.Context, token string) (*Handoff, error)
 	DeleteHandoff(ctx context.Context, token string) error
 	// NextUserid 全局自增玩家 id（登录签发用）。
 	NextUserid(ctx context.Context) (int64, error)
+	// ResolveLoginUserid 按规范化登录名查找或原子分配持久 userid。
+	ResolveLoginUserid(ctx context.Context, loginRaw string, baseUID, preferredUID, minFloor int64) (userid int64, created bool, err error)
+	// MaxAllocatedUserid 返回已分配玩家 UID 的最大值（无记录时返回 0）。
+	MaxAllocatedUserid(ctx context.Context) (int64, error)
+}
+
+// NormalizeLoginKey 规范化客户端登录名：去首尾空白并转小写，供持久映射查重与索引。
+func NormalizeLoginKey(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
 }
 
 // ---- MemStore（测试和内存模式）----
 
 // MemStore 进程内存储（非持久；测试与小规模本地开发用）。
 type MemStore struct {
-	mu      sync.Mutex
-	tokens  map[string]tokenEntry
-	handoff map[string]Handoff
-	userid  int64
+	mu        sync.Mutex
+	tokens    map[string]tokenEntry
+	handoff   map[string]Handoff
+	logins    map[string]int64
+	loginUIDs map[int64]string
+	userid    int64
 }
 
 type tokenEntry struct {
@@ -64,9 +76,11 @@ type tokenEntry struct {
 // NewMemStore 构建内存存储。
 func NewMemStore(startUserid int64) *MemStore {
 	return &MemStore{
-		tokens:  map[string]tokenEntry{},
-		handoff: map[string]Handoff{},
-		userid:  startUserid - 1,
+		tokens:    map[string]tokenEntry{},
+		handoff:   map[string]Handoff{},
+		logins:    map[string]int64{},
+		loginUIDs: map[int64]string{},
+		userid:    startUserid - 1,
 	}
 }
 
@@ -77,10 +91,19 @@ func (m *MemStore) SaveToken(_ context.Context, token string, info TokenInfo, tt
 	return nil
 }
 
+func (m *MemStore) LookupTokenExact(_ context.Context, token string) (TokenInfo, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e, ok := m.tokens[token]; ok && !time.Now().After(e.expires) {
+		return e.info, true, nil
+	}
+	return TokenInfo{}, false, nil
+}
+
 func (m *MemStore) LookupToken(_ context.Context, token string) (TokenInfo, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if e, ok := m.tokens[token]; ok && time.Now().After(e.expires) == false {
+	if e, ok := m.tokens[token]; ok && !time.Now().After(e.expires) {
 		return e.info, true, nil
 	}
 	// 前缀兜底（客户端回传 logintoken=token[:64] 的场景）。
@@ -124,6 +147,61 @@ func (m *MemStore) DeleteHandoff(_ context.Context, token string) error {
 
 func (m *MemStore) NextUserid(_ context.Context) (int64, error) {
 	return atomic.AddInt64(&m.userid, 1), nil
+}
+
+func (m *MemStore) ResolveLoginUserid(_ context.Context, loginRaw string, baseUID, preferredUID, minFloor int64) (int64, bool, error) {
+	loginRaw = strings.TrimSpace(loginRaw)
+	loginKey := NormalizeLoginKey(loginRaw)
+	if loginKey == "" {
+		return 0, false, errors.New("登录名为空")
+	}
+	if baseUID <= 0 {
+		baseUID = 1000001
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.logins == nil {
+		m.logins = map[string]int64{}
+	}
+	if m.loginUIDs == nil {
+		m.loginUIDs = map[int64]string{}
+	}
+	if uid, ok := m.logins[loginKey]; ok && uid > 0 {
+		return uid, false, nil
+	}
+	var uid int64
+	if preferredUID > 0 {
+		if _, taken := m.loginUIDs[preferredUID]; !taken {
+			uid = preferredUID
+		}
+	}
+	if uid <= 0 {
+		maxUID := baseUID
+		if minFloor > maxUID {
+			maxUID = minFloor
+		}
+		for _, v := range m.logins {
+			if v > maxUID {
+				maxUID = v
+			}
+		}
+		uid = maxUID + 1
+	}
+	m.logins[loginKey] = uid
+	m.loginUIDs[uid] = loginKey
+	return uid, true, nil
+}
+
+func (m *MemStore) MaxAllocatedUserid(_ context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var maxUID int64
+	for _, v := range m.logins {
+		if v > maxUID {
+			maxUID = v
+		}
+	}
+	return maxUID, nil
 }
 
 // ErrNoToken token 不存在/已过期。

@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -177,12 +180,22 @@ func (s *LoginServer) Shutdown(ctx context.Context) error {
 
 func (s *LoginServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	loginRequests.Inc()
-	_ = r.Body.Close()
-	// 客户端登录不发送账号凭据；本机固定 userid，其他来源 IP 分配独立 userid，
-	// 这样同一台机器重登档案连续，Radmin/局域网多客户端也能各自有账号。
-	userid := s.useridForRemote(r.RemoteAddr)
-	if userid <= 0 {
-		userid, _ = s.nextUserid(r.Context())
+	defer r.Body.Close()
+	// 优先按客户端传入的 login 识别本地存档，其次在缺少 login 时按已签发 token
+	// 恢复自动登录存档；两者都未命中时才回退到原有的本机固定/局域网 IP 分配。
+	loginRaw, tokenCandidates := extractLoginParams(r)
+	if loginRaw != "" && !isValidLoginName(loginRaw) {
+		loginErrors.Inc()
+		s.log.Warn("登录名格式非法", "remote", r.RemoteAddr, "path", r.URL.Path)
+		http.Error(w, "invalid login", http.StatusBadRequest)
+		return
+	}
+	userid, uidSource, accountCreated, err := s.resolveLoginUserid(r.Context(), r, loginRaw, tokenCandidates)
+	if err != nil {
+		loginErrors.Inc()
+		s.log.Error("解析登录身份失败", "remote", r.RemoteAddr, "path", r.URL.Path, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
 	}
 	info := TokenInfo{Userid: userid, IssuedAt: time.Now().Unix(), Region: s.cfg.Region}
 	ttl := time.Duration(s.cfg.TokenTTL) * 24 * time.Hour
@@ -245,7 +258,139 @@ func (s *LoginServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("登录",
 		"method", r.Method, "request_uri", r.RequestURI, "path", r.URL.Path,
 		"raw_path", r.URL.RawPath, "remote", r.RemoteAddr,
+		"login", loginRaw, "uid_source", uidSource, "account_created", accountCreated,
 		"userid", userid, "region", s.cfg.Region, "realtime", s.cfg.AdvertiseHost)
+}
+
+const (
+	maxLoginFormBytes = 64 << 10
+	maxLoginNameLen   = 256
+)
+
+// extractLoginParams 从 URL 查询串与可选表单体提取登录名和自动登录 token 候选值。
+func extractLoginParams(r *http.Request) (loginRaw string, tokenCandidates []string) {
+	q := r.URL.Query()
+	var form url.Values
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if r.Body != nil && (r.Method == http.MethodPost || strings.HasPrefix(ct, "application/x-www-form-urlencoded")) {
+		if body, err := io.ReadAll(io.LimitReader(r.Body, maxLoginFormBytes)); err == nil && len(body) > 0 {
+			if parsed, perr := url.ParseQuery(string(body)); perr == nil {
+				form = parsed
+			}
+		}
+	}
+
+	firstNonEmpty := func(vals ...string) string {
+		for _, v := range vals {
+			if t := strings.TrimSpace(v); t != "" {
+				return t
+			}
+		}
+		return ""
+	}
+	loginRaw = firstNonEmpty(q.Get("login"), form.Get("login"))
+
+	seen := make(map[string]bool, 6)
+	addCandidate := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		tokenCandidates = append(tokenCandidates, v)
+	}
+	for _, key := range []string{"logintoken", "token", "login_token"} {
+		addCandidate(q.Get(key))
+		addCandidate(form.Get(key))
+	}
+	return loginRaw, tokenCandidates
+}
+
+func isValidLoginName(s string) bool {
+	if s == "" || len(s) > maxLoginNameLen || !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *LoginServer) baseUserid() int64 {
+	if s.cfg.UseridStart > 0 {
+		return s.cfg.UseridStart
+	}
+	return 1000001
+}
+
+// lookupAutoLoginToken 根据已签发的 gw_token 恢复自动登录对应的 userid。
+// 绝不从未登记的 token 字符串中解析 uid；短前缀也不做模糊匹配，避免冒名串恢复他人存档。
+func (s *LoginServer) lookupAutoLoginToken(ctx context.Context, candidates []string) (int64, bool, error) {
+	for _, tok := range candidates {
+		info, found, err := s.store.LookupTokenExact(ctx, tok)
+		if err != nil {
+			return 0, false, err
+		}
+		if found && info.Userid > 0 {
+			return info.Userid, true, nil
+		}
+		if strings.Contains(tok, " ") {
+			plusTok := strings.ReplaceAll(tok, " ", "+")
+			info, found, err = s.store.LookupTokenExact(ctx, plusTok)
+			if err != nil {
+				return 0, false, err
+			}
+			if found && info.Userid > 0 {
+				return info.Userid, true, nil
+			}
+		}
+		if len(tok) >= 64 && !hasTokenWildcard(tok) {
+			info, found, err = s.store.LookupToken(ctx, tok)
+			if err != nil {
+				return 0, false, err
+			}
+			if found && info.Userid > 0 {
+				return info.Userid, true, nil
+			}
+		}
+	}
+	return 0, false, nil
+}
+
+func (s *LoginServer) resolveLoginUserid(ctx context.Context, r *http.Request, loginRaw string, tokenCandidates []string) (userid int64, source string, created bool, err error) {
+	if loginRaw != "" {
+		base := s.baseUserid()
+		host := remoteHost(r.RemoteAddr)
+		var preferredUID int64
+		if isLoopbackHost(host) {
+			preferredUID = base
+		} else if legacyUID, ok := s.ipUID.lookupExisting(host, s.log); ok {
+			preferredUID = legacyUID
+		}
+		minFloor := s.ipUID.maxUID(s.log)
+		uid, created, err := s.store.ResolveLoginUserid(ctx, loginRaw, base, preferredUID, minFloor)
+		if err != nil {
+			return 0, "login", false, err
+		}
+		return uid, "login", created, nil
+	}
+	if len(tokenCandidates) > 0 {
+		uid, found, err := s.lookupAutoLoginToken(ctx, tokenCandidates)
+		if err != nil {
+			return 0, "token", false, err
+		}
+		if found {
+			return uid, "token", false, nil
+		}
+		s.log.Warn("自动登录 token 未命中或已过期，回退来源 IP 分配", "remote", r.RemoteAddr, "path", r.URL.Path)
+	}
+	uid := s.useridForRemote(r.RemoteAddr)
+	if uid <= 0 {
+		uid, _ = s.nextUserid(ctx)
+	}
+	return uid, "ip_fallback", false, nil
 }
 
 func (s *LoginServer) nextUserid(ctx context.Context) (int64, error) {
@@ -304,20 +449,65 @@ func NewLogintoken(userid int64) string {
 
 // ---- 局域网/Radmin 多账号：按来源 IP 分配 userid ----
 
-func (s *LoginServer) useridForRemote(remote string) int64 {
+func remoteHost(remote string) string {
 	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
-		host = remote
+		return remote
 	}
-	base := s.cfg.UseridStart
-	if base <= 0 {
-		base = 1000001
+	return host
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "" || host == "127.0.0.1" || host == "::1" || strings.EqualFold(host, "localhost") {
+		return true
 	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *LoginServer) useridForRemote(remote string) int64 {
+	host := remoteHost(remote)
+	base := s.baseUserid()
 	// 本机保持原固定 UID，避免现有存档换号。
-	if host == "" || host == "127.0.0.1" || host == "::1" || host == "localhost" {
+	if isLoopbackHost(host) {
 		return base
 	}
-	return s.ipUID.uid(host, base, s.log)
+	floor := base
+	if s.store != nil {
+		if maxUID, err := s.store.MaxAllocatedUserid(context.Background()); err == nil && maxUID > floor {
+			floor = maxUID
+		}
+	}
+	return s.ipUID.uid(host, floor, s.log)
+}
+
+// lookupExisting 只读查询旧 IP 映射表中的已有 UID，不写盘。
+func (t *ipUIDTable) lookupExisting(host string, log *slog.Logger) (int64, bool) {
+	if t == nil {
+		return 0, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked(log)
+	uid, ok := t.byHost[host]
+	return uid, ok && uid > 0
+}
+
+// maxUID 只读获取旧 IP 映射表中的最大 UID，不写盘。
+func (t *ipUIDTable) maxUID(log *slog.Logger) int64 {
+	if t == nil {
+		return 0
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked(log)
+	var max int64
+	for _, v := range t.byHost {
+		if v > max {
+			max = v
+		}
+	}
+	return max
 }
 
 // defaultIPUIDFile 是 IP→userid 映射表的默认文件名，相对进程工作目录解析。
