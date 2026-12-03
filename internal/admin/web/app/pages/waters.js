@@ -2,7 +2,7 @@
 import { zonesEditor } from './zones.js';
 import {
   h, api, apiList, post, toast, errText, pageHead, pageTabs, work, ib, h2s, h3s, hint, note, kv, bullets, pill, badge, btn, empty, loading,
-  searchBox, debounce, sidePage, confirmDialog, navigate, Form, savebar, render, webURL, fmt, setCrumbTail,
+  searchBox, debounce, sidePage, confirmDialog, navigate, Form, savebar, render, webURL, fmt, setCrumbTail, svg,
 } from '../core.js';
 
 const ORDER = ['克马羚诺也湖', '埃尔克湖', '惟有诺克河', '旧奥斯特罗格湖', '白河', '廓里湖', '梅德韦杰湖', '沃尔霍夫河', '北顿涅茨河', '苏拉河', '拉多加湖', '琥珀湖', '拉多加湖群岛', '阿赫图巴河', '铜湖', '下通古斯卡河', '亚马河', '挪威海'];
@@ -50,8 +50,7 @@ export default async function waters(params, scope) {
     return [head, tabsEl, work([h2s(loc), seg, empty('水域配置读取失败', '未取得当前水域的完整配置，不能编辑。'), btn('重试', render)])];
   }
   if (tab === 'zones') {
-    const picker = h('select', { class: 'select', 'aria-label': '选择水域', onchange: e => navigate('waters', e.target.value, tab) },
-      list.map(a => h('option', { value: a.loc, text: a.loc + (a.map_kind === 'sea' ? '（海图）' : ''), selected: a.loc === loc })));
+    const picker = waterPicker({ list, loc, onPick: (next) => navigate('waters', next, tab) });
     return [head, tabsEl, work([picker, zonesEditor({ area, zones, roster: cfg.fish }, scope)])];
   }
   const baitByKey = Object.fromEntries((prefs?.rows || []).map(r => [r.fish_key, r]));
@@ -192,4 +191,183 @@ function addFish(fish, done) {
     })) : empty('没有找到'));
   }, 250);
   const { close } = sidePage({ title: '添加鱼种', body: h('div', { class: 'stack' }, searchBox('输入鱼名，如 狗鱼', search), results) });
+}
+
+// ---------- 水域地图选择器 ----------
+// 原生 <select> 的下拉由系统绘制，层级、尺寸、定位都不可控：一展开就把地图和右侧
+// 面板整块盖住，也没法加遮罩和筛选。这里换成受控弹层：
+//   · 桌面贴触发按钮弹出，下方不够自动翻到上方，宽度对齐按钮且始终留在视口内；
+//   · ≤640px 改底部抽屉，避免小屏上弹层盖住整页；
+//   · 两种形态都有半透明遮罩，点遮罩或 Esc 关闭，↑/↓ 选、回车确认；
+//   · 功能与原下拉一致，并补上搜索：按水域名筛选、选中即切换、当前水域打勾回显。
+const SHEET_MAX = 640;
+
+function waterPicker({ list, loc, onPick }) {
+  const cur = list.find((a) => a.loc === loc) || list[0];
+  const trigger = h('button', {
+    type: 'button', class: 'btn map-pick', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+    'aria-label': '选择水域', title: '选择水域', onclick: () => open(),
+  },
+    h('span', { class: 'map-pick-cap', text: '地图' }),
+    h('b', { class: 'map-pick-name', text: cur ? cur.loc : '' }),
+    cur && cur.map_kind === 'sea' ? h('span', { class: 'map-pick-tag', text: '（海图）' }) : null,
+    svg('<path d="m6 9 6 6 6-6"/>', 16));
+  let layer = null;
+  let detach = null;
+
+  function open() {
+    // 弹层挂在 body 上；页面整页重绘后旧层可能已被摘掉，不能当成还开着
+    if (layer && !layer.isConnected) { detach?.(); detach = null; layer = null; }
+    if (layer) return;
+    const search = h('input', { class: 'input map-pick-search', placeholder: '搜索水域', 'aria-label': '搜索水域', autocomplete: 'off', spellcheck: 'false' });
+    const emptyBox = h('div', { class: 'map-pick-empty', text: '没有匹配的水域', hidden: true });
+    const rows = list.map((a) => {
+      const on = a.loc === loc;
+      return {
+        a,
+        el: h('div', {
+          class: 'map-pick-opt' + (on ? ' on' : ''), role: 'option', tabindex: '-1',
+          'aria-selected': String(on), dataset: { loc: a.loc }, onclick: () => pick(a),
+        },
+          h('span', { class: 'grow', text: a.loc }),
+          a.map_kind === 'sea' ? h('span', { class: 'map-pick-tag', text: '（海图）' }) : null,
+          on ? svg('<path d="m5 13 4 4L19 7"/>', 16) : null),
+      };
+    });
+    const byLoc = new Map(rows.map((r) => [r.a.loc, r]));
+    const box = h('div', { class: 'map-pick-list', role: 'listbox', 'aria-label': '选择水域' }, ...rows.map((r) => r.el));
+    const panel = h('div', { class: 'map-pick-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': '选择水域' },
+      h('div', { class: 'map-pick-head' },
+        h('b', { class: 'grow', text: '选择水域' }),
+        h('button', { type: 'button', class: 'btn ghost icon sm', 'aria-label': '关闭', title: '关闭', onclick: () => close() }, svg('<path d="M18 6 6 18M6 6l12 12"/>', 14))),
+      h('div', { class: 'map-pick-search-row' }, search),
+      box, emptyBox);
+    layer = h('div', { class: 'map-pick-layer', dataset: { mode: 'popover', side: 'down' } },
+      h('div', { class: 'map-pick-scrim', onclick: () => close() }), panel);
+    document.body.append(layer);
+
+    // 弹出层不参与文档流：贴按钮下方，下方空间不够翻到上方；小屏交给 CSS 的底部抽屉
+    function place() {
+      const ev = panel;
+      if (window.matchMedia('(max-width:' + SHEET_MAX + 'px)').matches) {
+        layer.dataset.mode = 'sheet';
+        ev.style.cssText = '';
+        return;
+      }
+      const r = trigger.getBoundingClientRect();
+      const gap = 8, pad = 12, cap = 440;
+      const w = Math.min(380, Math.max(280, Math.round(r.width)));
+      const below = innerHeight - r.bottom - gap - pad;
+      const above = r.top - gap - pad;
+      const side = below >= 240 || above <= below ? 'down' : 'up';
+      const avail = side === 'up' ? above : below;
+      // 上下都塞不下（极矮视口）就退成抽屉，宁可贴着底边也不压住触发按钮
+      if (avail < 200) { layer.dataset.mode = 'sheet'; ev.style.cssText = ''; return; }
+      layer.dataset.mode = 'popover';
+      layer.dataset.side = side;
+      ev.style.cssText = 'width:' + w + 'px;left:' + Math.max(pad, Math.min(Math.round(r.left), innerWidth - w - pad)) +
+        'px;max-height:' + Math.min(cap, avail) + 'px;';
+      if (side === 'up') ev.style.cssText += 'top:auto;bottom:' + Math.round(innerHeight - r.top + gap) + 'px;';
+      else ev.style.cssText += 'bottom:auto;top:' + Math.round(r.bottom + gap) + 'px;';
+    }
+
+    const visible = () => rows.filter((r) => !r.el.hidden);
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      for (const r of rows) r.el.hidden = !!q && !r.a.loc.toLowerCase().includes(q);
+      const n = visible().length;
+      box.hidden = n === 0;
+      emptyBox.hidden = n > 0;
+    });
+    // 搜索框里按 ↓ 进列表、回车选第一条；中文输入法确认候选词的 Enter 不算提交
+    search.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); visible()[0]?.el.focus({ preventScroll: true }); return; }
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const first = visible()[0];
+      if (first) pick(first.a);
+    });
+    panel.addEventListener('keydown', (e) => {
+      const items = visible().map((r) => r.el);
+      if (!items.length) return;
+      const at = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        const next = at < 0 ? items[0] : items[(at + step + items.length) % items.length];
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const next = e.key === 'Home' ? items[0] : items[items.length - 1];
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      // 选项是 role=option 的 div，回车/空格不会自己触发点击，这里补上
+      if (at >= 0 && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        const hit = byLoc.get(items[at].dataset.loc);
+        if (hit) pick(hit.a);
+      }
+    });
+
+    const onKey = (e) => {
+      if (!layer) return;
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key !== 'Tab') return;
+      const focusable = [...panel.querySelectorAll('button:not(:disabled), input:not(:disabled)')].filter((el) => el.getClientRects().length);
+      if (!focusable.length) return;
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    };
+    const onViewport = () => place();
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onViewport, true);
+    window.addEventListener('resize', onViewport);
+    detach = () => {
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onViewport, true);
+      window.removeEventListener('resize', onViewport);
+    };
+
+    place();
+    if (layer.dataset.mode === 'sheet') {
+      const sel = rows.find((r) => r.a.loc === loc) || rows[0];
+      if (sel) { sel.el.focus({ preventScroll: true }); sel.el.scrollIntoView({ block: 'center' }); }
+    } else {
+      search.focus({ preventScroll: true });
+    }
+    // 先让初始样式落盘，再加 is-open，否则首帧就到位、过渡不触发
+    getComputedStyle(panel).transform;
+    layer.classList.add('is-open');
+    trigger.setAttribute('aria-expanded', 'true');
+  }
+
+  function close() {
+    const el = layer;
+    if (!el) return;
+    layer = null;
+    detach?.();
+    detach = null;
+    el.classList.remove('is-open');
+    el.classList.add('is-closing');
+    trigger.setAttribute('aria-expanded', 'false');
+    Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => {
+      el.remove();
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    });
+  }
+
+  function pick(a) {
+    if (!a) return;
+    close();
+    if (a.loc !== loc) onPick(a.loc);
+  }
+
+  return trigger;
 }

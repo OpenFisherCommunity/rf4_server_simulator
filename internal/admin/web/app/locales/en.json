@@ -1325,6 +1325,8 @@
  "admin.waters.none": "No enabled species with a weight above zero in the list",
  "admin.waters.none_2": "No matching fish",
  "admin.waters.none_3": "Nothing found",
+ "admin.waters.pick_empty": "No matching water",
+ "admin.waters.pick_search": "Search water",
  "admin.waters.region": "Shoal zones",
  "admin.waters.region_3": "The shoal zone count could not be read.",
  "admin.waters.rule": "Rule not enabled",

@@ -401,6 +401,9 @@ export function zonesEditor({ area, zones, roster }, scope) {
   // ---------- 右侧面板 ----------
   const side = h('div', { class: 'card zmap-side' });
   const refs = {};
+  // 保存进行中：按钮置灰并拒绝重入。新建区域时 body.id 还是 0，连点会发两次
+  // POST /api/fish/zones，各插一行（实测变出两个同名区域）。
+  let saving = false;
   function renderSide() { side.replaceChildren(S.edit ? editPanel() : listPanel()); }
 
   function listPanel() {
@@ -419,13 +422,15 @@ export function zonesEditor({ area, zones, roster }, scope) {
       h('div', { class: 'sub', style: { color: 'var(--text-2)' }, text: fishSummary(z) }));
     });
     const stats = zs.length ? `独占 ${zs.filter((z) => z.mode === 'exclusive').length} · 增益 ${zs.filter((z) => z.mode === 'boost').length}` + (zs.some((z) => !z.enabled) ? ` · 停用 ${zs.filter((z) => !z.enabled).length}` : '') : '';
-    return h('div', { class: 'zside-body' },
-      h('div', { class: 'row', style: { marginBottom: '4px' } }, h('b', { class: 'grow', text: `区域（${zs.length}）` }),
+    return h('div', { class: 'zside-list' },
+      h('div', { class: 'zside-head' },
+        h('b', { class: 'grow', text: `区域（${zs.length}）` }),
         kind !== 'sea' ? btn(canDraw ? '手动输入' : '新建区域', () => startNew({ kind: 'grid_rect' }), canDraw ? 'ghost sm' : 'primary sm', { icon: canDraw ? null : 'plus', title: '按网格数字新建矩形区域' }) : null),
-      stats ? h('div', { class: 'muted small', style: { marginBottom: '10px' }, text: stats }) : null,
-      zs.length ? h('div', { class: 'stack', style: { gap: '8px' } }, cards)
-        : empty('还没有鱼群区域', kind === 'sea' ? '挪威海不划分区域，按全图鱼种出鱼。' : canDraw ? '在左边地图上画一块区域，规定那里出哪些鱼。' : '这张地图没有可用的纸地图，可以按网格数字新建。'),
-      h('p', { class: 'muted small', style: { marginTop: '14px' }, text: '独占：区内只钓得到名单里的鱼。增益：名单里的鱼在区内更常见。区域保存后约 30 秒生效，不受其他玩法开关影响。' }));
+      h('div', { class: 'zside-body' },
+        stats ? h('div', { class: 'muted small', style: { marginBottom: '10px' }, text: stats }) : null,
+        zs.length ? h('div', { class: 'stack', style: { gap: '8px' } }, cards)
+          : empty('还没有鱼群区域', kind === 'sea' ? '挪威海不划分区域，按全图鱼种出鱼。' : canDraw ? '在左边地图上画一块区域，规定那里出哪些鱼。' : '这张地图没有可用的纸地图，可以按网格数字新建。'),
+        h('p', { class: 'muted small', style: { marginTop: '14px' }, text: '独占：区内只钓得到名单里的鱼。增益：名单里的鱼在区内更常见。区域保存后约 30 秒生效，不受其他玩法开关影响。' })));
   }
 
   function editPanel() {
@@ -449,7 +454,7 @@ export function zonesEditor({ area, zones, roster }, scope) {
     } else if (z.kind === 'sea_zone') {
       range = h('div', { class: 'muted small', text: rangeText(z) });
     } else {
-      const coords = h('div', { class: 'form-grid', style: { gridTemplateColumns: 'repeat(4,minmax(0,1fr))' } },
+      const coords = h('div', { class: 'form-grid' },
         [['gx0', '起点 X'], ['gz0', '起点 Z'], ['gx1', '终点 X'], ['gz1', '终点 Z']].map(([k, l]) => h('div', { class: 'field' }, h('label', { text: l }),
           num(z[k], (v) => { z[k] = Math.round(Number(v) || 0); rangeLine.textContent = rangeText(z); touch(); }))));
       const rangeLine = h('div', { class: 'muted small', text: rangeText(z) });
@@ -510,6 +515,7 @@ export function zonesEditor({ area, zones, roster }, scope) {
       toggleEl({ checked: false, label: '也搜索其他水域的鱼', onChange: (v) => { allPool = v; drawResults(); } }));
 
     const save = btn('保存', saveZone, 'primary');
+    refs.save = save;
     const sec = (title, ...body) => h('div', { class: 'zsec' }, h('div', { class: 'zsec-title', text: title }), ...body);
     return h('div', { class: 'zside-edit' },
       h('div', { class: 'zside-head' },
@@ -530,24 +536,27 @@ export function zonesEditor({ area, zones, roster }, scope) {
   }
 
   async function saveZone() {
+    if (saving) return;
     const z = S.edit;
     if (!z) return;
-    const body = { ...z, name: (z.name || '').trim(), fish: z.fish.filter((f) => f.fish_key) };
-    if (body.kind === 'grid_cells') {
-      const seen = new Set();
-      body.cells = (body.cells || []).filter(([a, b]) => { const k = a + ',' + b; if (seen.has(k)) return false; seen.add(k); return true; });
-      if (!body.cells.length) { toast('还没有涂任何格子。选左边的「自由涂抹」工具，在地图上按住拖动。', 'bad'); return; }
-    } else if (body.kind === 'circle') {
-      body.radius = Math.min(500, Math.max(2, Math.round(body.radius || 2)));
-    } else if (body.kind === 'grid_rect') {
-      [body.gx0, body.gx1] = [Math.min(body.gx0, body.gx1), Math.max(body.gx0, body.gx1)];
-      [body.gz0, body.gz1] = [Math.min(body.gz0, body.gz1), Math.max(body.gz0, body.gz1)];
-    }
-    if (body.mode === 'exclusive' && !body.fish.some((f) => f.enabled)) {
-      const ok = await confirmDialog({ title: '名单是空的', desc: '独占区的名单为空，保存后这块区域里钓不到任何鱼。确定吗？', confirm: '仍然保存' });
-      if (!ok) return;
-    }
+    saving = true;
+    if (refs.save) refs.save.disabled = true;
     try {
+      const body = { ...z, name: (z.name || '').trim(), fish: z.fish.filter((f) => f.fish_key) };
+      if (body.kind === 'grid_cells') {
+        const seen = new Set();
+        body.cells = (body.cells || []).filter(([a, b]) => { const k = a + ',' + b; if (seen.has(k)) return false; seen.add(k); return true; });
+        if (!body.cells.length) { toast('还没有涂任何格子。选左边的「自由涂抹」工具，在地图上按住拖动。', 'bad'); return; }
+      } else if (body.kind === 'circle') {
+        body.radius = Math.min(500, Math.max(2, Math.round(body.radius || 2)));
+      } else if (body.kind === 'grid_rect') {
+        [body.gx0, body.gx1] = [Math.min(body.gx0, body.gx1), Math.max(body.gx0, body.gx1)];
+        [body.gz0, body.gz1] = [Math.min(body.gz0, body.gz1), Math.max(body.gz0, body.gz1)];
+      }
+      if (body.mode === 'exclusive' && !body.fish.some((f) => f.enabled)) {
+        const ok = await confirmDialog({ title: '名单是空的', desc: '独占区的名单为空，保存后这块区域里钓不到任何鱼。确定吗？', confirm: '仍然保存' });
+        if (!ok) return;
+      }
       const res = await post('/api/fish/zones', body);
       toast('已保存，约 30 秒内生效');
       S.dirty = false;
@@ -556,7 +565,12 @@ export function zonesEditor({ area, zones, roster }, scope) {
       S.edit = saved ? JSON.parse(JSON.stringify(saved)) : null;
       S.sel = saved ? saved.id : 0;
       renderSide(); drawZones();
-    } catch (e) { toast(errText(e), 'bad'); }
+    } catch (e) {
+      toast(errText(e), 'bad');
+    } finally {
+      saving = false;
+      if (refs.save && refs.save.isConnected) refs.save.disabled = false;
+    }
   }
   async function removeZone(z) {
     const ok = await confirmDialog({ title: `删除「${z.name || '#' + z.id}」？`, desc: '这块区域恢复按地图的鱼种出鱼。不能撤销。', confirm: '删除', danger: true });

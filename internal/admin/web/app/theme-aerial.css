@@ -4328,3 +4328,93 @@ body{--side-page-width:clamp(26rem,40vw,44rem);
   .tselect.theme-inline .tb-lab{font-size:11.2px;padding-right:7px}
   .theme-menu{min-width:148px}
 }
+
+/* ==========================================================================
+   鱼群区域编辑器：区域面板并到地图右侧
+   ① 以前是「地图在上、区域在下」：正方形纸地图左右各有半屏空白，区域列表
+      又被挤到折页以下。改成左地图 + 右区域栏，空白还给列表。
+   ② 门槛按容器宽度（main 是 container:workspace）而不是视口宽度算：左栏可
+      折叠，视口宽不等于编辑区宽。宽度不够时回落成原来的上下排，两栏都不压扁。
+   ③ 右栏与地图同高、sticky、内部自滚动：列表/表单再长也在栏内滚，
+      底部「保存」不会跑出屏幕，两块卡片上下沿对齐。
+   ========================================================================== */
+@container workspace (min-width:800px){
+  .zmap:not(.no-map){grid-template-columns:minmax(0,1fr) clamp(288px,32%,400px);gap:14px;align-items:stretch}
+  /* 地图列变窄后正方形舞台会把页面拉得很长，这里放宽可用高度，少留上下空白 */
+  .zmap:not(.no-map) .zmap-stage{max-height:calc(100vh - 250px)}
+  /* 面板与地图同高：右栏不悬空，底部按钮贴着地图下沿。
+     height:0 + min-height:100% 让面板不参与行高计算（行高只由地图决定），
+     再把自身撑回行高；否则编辑态的长表单会把整行顶高，两栏又错位。
+     上限 100vh-68px：比视口矮时 sticky 顶到 52px，让开右上角固定的语言切换。 */
+  .zmap:not(.no-map)>.zmap-side{position:sticky;top:52px;height:0;min-height:100%;max-height:calc(100vh - 68px)}
+  /* 编辑态自带 max-height（上下排时用），并排时交给外层面板统一约束 */
+  .zmap:not(.no-map)>.zmap-side .zside-edit{max-height:none}
+}
+/* 右栏变得比原来窄，面板里的纯图标按钮（返回、移除鱼种）要保住尺寸：
+   .btn.sm 的 padding 会把 15px 的图标挤成几像素，点上去像空按钮。 */
+.zside-edit .btn.icon{padding:0;justify-content:center;flex:none}
+.zside-edit .btn.icon svg{width:14px;height:14px;flex:none}
+
+/* ==========================================================================
+   水域地图选择器（替代原生 <select>）
+   原生下拉由系统绘制：层级、尺寸、定位都不可控，一展开就把地图和右侧面板整块
+   盖住，也没法加遮罩和筛选。这里改成「半透明遮罩 + 受控面板」：
+     · 桌面贴触发按钮弹出，下方空间不够自动翻到上方，宽度对齐按钮且不出视口；
+     · ≤640px 由 JS 切成 data-mode=sheet 的底部抽屉；
+     · 点遮罩 / Esc 关闭，↑↓ 选、回车确认；展开收起走 opacity + transform。
+   ========================================================================== */
+.map-pick{display:inline-flex;align-items:center;gap:10px;max-width:100%}
+.map-pick .map-pick-cap{font-size:11.5px;letter-spacing:.13em;color:var(--muted)}
+.map-pick .map-pick-name{font-size:15px;font-weight:700;letter-spacing:.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-pick .map-pick-tag{font-size:12px;color:var(--muted)}
+.map-pick>svg{flex:none;color:var(--muted);transition:transform .18s ease}
+.map-pick[aria-expanded=true]>svg{transform:rotate(180deg)}
+#app .map-pick[aria-expanded=true]{border-color:var(--accent)!important}
+
+.map-pick-layer{position:fixed;inset:0;z-index:55;opacity:0;pointer-events:none;transition:opacity .16s ease}
+.map-pick-layer.is-open{opacity:1;pointer-events:auto}
+.map-pick-layer.is-closing{pointer-events:none}
+.map-pick-scrim{position:absolute;inset:0;background:light-dark(rgba(24,32,28,.34),rgba(0,0,0,.56))}
+
+.map-pick-panel{position:fixed;display:flex;flex-direction:column;min-height:0;overflow:hidden;
+  background:var(--raise);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 26px 60px -30px rgba(6,14,11,.75),inset 0 1px 0 rgba(255,255,255,.75);
+  opacity:0;transform:translateY(-6px);
+  transition:opacity .16s ease,transform .2s cubic-bezier(.2,.7,.3,1)}
+.map-pick-layer[data-side=up] .map-pick-panel{transform:translateY(6px)}
+.map-pick-layer.is-open .map-pick-panel{opacity:1;transform:none}
+
+.map-pick-head{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-bottom:1px solid var(--line-soft)}
+.map-pick-head b{font-size:14.4px;font-weight:700;letter-spacing:.02em}
+/* .btn.sm 的 padding 会把 14px 图标挤成几像素，关起来像个空按钮（同右栏图标按钮） */
+.map-pick-head .btn.icon{width:30px;height:30px;padding:0!important;border-radius:9px!important;justify-content:center;flex:none}
+.map-pick-head .btn.icon svg{width:14px;height:14px;flex:none}
+.map-pick-search-row{padding:10px 12px;border-bottom:1px solid var(--line-soft)}
+.map-pick-search{width:100%}
+.map-pick-list{overflow:auto;min-height:0;padding:6px;display:flex;flex-direction:column;gap:2px}
+.map-pick-opt{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid transparent;border-radius:9px;
+  font-size:13.8px;color:var(--ink);cursor:pointer;user-select:none}
+.map-pick-opt:hover{background:var(--sunk)}
+.map-pick-opt:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.map-pick-opt.on{background:rgba(168,118,42,.13);border-color:rgba(168,118,42,.42);font-weight:600}
+.map-pick-opt>svg{flex:none;color:var(--accent)}
+.map-pick-opt .map-pick-tag{font-weight:400}
+.map-pick-empty{padding:18px 16px 22px;text-align:center;font-size:12.8px;color:var(--muted)}
+:root[data-theme=dark] .map-pick-opt.on{background:rgba(216,180,90,.16);border-color:rgba(216,180,90,.46)}
+
+/* 小屏：底部抽屉。JS 在 ≤640px 设 data-mode=sheet 并清掉弹出态的固定坐标 */
+.map-pick-layer[data-mode=sheet]{display:flex;align-items:flex-end;justify-content:center}
+.map-pick-layer[data-mode=sheet] .map-pick-panel{position:relative;left:auto!important;top:auto!important;bottom:auto!important;
+  width:100%!important;max-width:none;max-height:min(82vh,640px)!important;border-radius:16px 16px 0 0;border-bottom:0;
+  padding-bottom:env(safe-area-inset-bottom,0px);transform:translateY(100%)}
+.map-pick-layer.is-open[data-mode=sheet] .map-pick-panel{transform:none}
+/* 抽屉顶部的小把手：明确「这股面板可以收起」 */
+.map-pick-layer[data-mode=sheet] .map-pick-panel::before{content:'';display:block;flex:none;width:38px;height:4px;
+  margin:8px auto 0;border-radius:99px;background:color-mix(in srgb,var(--muted) 45%,transparent)}
+.map-pick-layer[data-mode=sheet] .map-pick-list{padding-bottom:14px}
+.map-pick-layer[data-mode=sheet] .map-pick-opt{padding:11px 12px;font-size:14.4px}
+
+@media(prefers-reduced-motion:reduce){
+  .map-pick-layer,.map-pick-panel,.map-pick>svg{transition:none!important}
+  .map-pick-panel,.map-pick-layer[data-mode=sheet] .map-pick-panel{transform:none!important}
+}
