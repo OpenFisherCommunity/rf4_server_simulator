@@ -534,15 +534,24 @@ func TestQualificationBranch3Filters(t *testing.T) {
 	}
 }
 
-// 竿硬度档尾缀解析：取 item_id 末尾连续大写字母。
+// 竿硬度档解析用例（末尾档位与内嵌档位）。
 func TestRodPowerClass(t *testing.T) {
 	cases := map[string]string{
-		"spin_10001_S60L":     "L",
-		"spin_10001_S60MH":    "MH",
-		"cast_10055_CSM68UL":  "UL",
-		"cast_10058_CSXF60UL": "UL",
-		"tele_10001":          "",
-		"float_abc":           "",
+		"spin_10001_S60L":        "L",
+		"spin_10001_S60MH":       "MH",
+		"cast_10055_CSM68UL":     "UL",
+		"cast_10058_CSXF60UL":    "UL",
+		"spin_10121_SM70L_ny25":  "L", // 阶段8奖励竿：档位在长度后、末尾带年份
+		"spin_10121_SM70L_ny26":  "L",
+		"cast_10148_CF77XH_NY26": "XH",
+		"cast_10167_CF70UL_3":    "UL",
+		"cast_10159_F66L_be":     "L",
+		"spin_10252_M66UL":       "UL",
+		"match_10025_M130H":      "H",
+		"handle_kam_LaitCST":     "",
+		"hand_oneg_ethnicMatch":  "",
+		"tele_10001":             "",
+		"float_abc":              "",
 	}
 	for id, want := range cases {
 		if got := rodPowerClass(id); got != want {

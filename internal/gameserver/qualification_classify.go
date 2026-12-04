@@ -1,6 +1,7 @@
 package gameserver
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -175,15 +176,32 @@ func qFromBoat() qFilter {
 	return func(ev qualificationEvent) bool { return !ev.IsShore }
 }
 
-// rodPowerClass 取竿 item_id 尾缀的硬度档（UL/L/ML/M/MH/H/XH…）。
-// 厂商命名即以此区分超轻/轻型；无尾缀（手竿/浮钓/底钓/海竿）返回空串。
+// rodPowerClass 取竿 item_id 的硬度档；优先末尾档位，兼容长度数字后接档位与年份/版本后缀。
 func rodPowerClass(itemID string) string {
 	i := len(itemID)
 	for i > 0 && itemID[i-1] >= 'A' && itemID[i-1] <= 'Z' {
 		i--
 	}
-	return itemID[i:]
+	tail := itemID[i:]
+	if isRodPowerClass(tail) {
+		return tail
+	}
+	matches := rodPowerEmbeddedRe.FindAllStringSubmatch(itemID, -1)
+	if len(matches) > 0 {
+		return strings.ToUpper(matches[len(matches)-1][1])
+	}
+	return ""
 }
+
+func isRodPowerClass(s string) bool {
+	switch s {
+	case "ULL", "UL", "ML", "MH", "HH", "XH", "L", "M", "H":
+		return true
+	}
+	return false
+}
+
+var rodPowerEmbeddedRe = regexp.MustCompile(`(?i)\d{1,3}(ULL|UL|ML|MH|HH|XH|L|M|H)(?:[^A-Za-z]|$)`)
 
 func qUltralight() qFilter {
 	return func(ev qualificationEvent) bool {

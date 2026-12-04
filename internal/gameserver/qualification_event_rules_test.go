@@ -41,6 +41,50 @@ func TestEventThreeWayRigClassMatchesRule(t *testing.T) {
 	t.Fatal("12501 rule missing")
 }
 
+// 14701：带年份后缀的轻型活动竿计入，普通路亚钓组不计入汲钩。
+func TestEventStage8LightJigTask(t *testing.T) {
+	byID := make(map[int64]qualificationRuleDef)
+	for _, r := range eventQualificationRules {
+		byID[r.ID] = r
+	}
+	rule, ok := byID[14701]
+	if !ok {
+		t.Fatal("14701 规则未注册")
+	}
+	ev := qualificationEvent{
+		Kind: qevFishLanded, Species: "perch", CatchGUID: "stage8-lg",
+		LocLevel: evLocSura, RigType: 6, RodType: rodTypeSpinning,
+		RodPower: rodPowerClass("spin_10121_SM70L_ny26"),
+	}
+	if ev.RodPower != "L" {
+		t.Fatalf("活动轻纺车竿硬度档应为 L，实得 %q", ev.RodPower)
+	}
+	if rule.Counted(ev) == "" {
+		t.Fatal("轻型竿 + 汲钩钓组 + 苏拉河应计入 14701")
+	}
+	ev.RigType = 5 // 普通 Lure 钓组不算汲钩
+	if rule.Counted(ev) != "" {
+		t.Fatal("普通路亚钓组不应计入 14701")
+	}
+	ev.RigType = 6
+	ev.RodPower = rodPowerClass("cast_10011_C80H")
+	if rule.Counted(ev) != "" {
+		t.Fatal("重枪柄竿不应计入 14701")
+	}
+
+	// 14702：苏拉河 8kg 以上鲢鱼。
+	carp := byID[14702]
+	fish := qualificationEvent{Kind: qevFishLanded, Species: "s_carp", CatchGUID: "stage8-carp",
+		LocLevel: evLocSura, WeightG: 7999}
+	if carp.Counted(fish) != "" {
+		t.Fatal("7.999kg 鲢鱼不应计入 14702")
+	}
+	fish.WeightG = 8000
+	if carp.Counted(fish) == "" {
+		t.Fatal("8kg 鲢鱼应计入 14702")
+	}
+}
+
 // 活动分支 9..20 的 273 条任务必须全部注册、编号不重复、静态分母 > 0，
 // 且与 eventTaskCounts 推导的编号阶梯逐条吻合。
 func TestEventQualificationRulesCovered(t *testing.T) {
