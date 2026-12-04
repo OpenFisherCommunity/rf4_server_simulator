@@ -841,6 +841,20 @@ func TestQualificationBranches78Filters(t *testing.T) {
 		t.Fatalf("7201 应达标，实得 %d/%g", n, ts)
 	}
 
+	// 7202：饵类 10 且 ≥20kg 才计数。
+	catch(qualificationEvent{Species: "carp", WeightG: 19999, Bait: "crn_cb_bfc", BaitCat: 27, BaitClass: 10})
+	if n, ts := state(7202); n != 0 || ts != 0 {
+		t.Fatalf("19.999kg 不应计入 7202，实得 %d/%g", n, ts)
+	}
+	catch(qualificationEvent{Species: "carp", WeightG: 25000, Bait: "zbs_cb_bl_10", BaitCat: 27, BaitClass: 17})
+	if n, ts := state(7202); n != 0 || ts != 0 {
+		t.Fatalf("zbs 颗粒饵不应计入 7202，实得 %d/%g", n, ts)
+	}
+	catch(qualificationEvent{Species: "carp", WeightG: 20000, Bait: "crn_cb_bfc", BaitCat: 27, BaitClass: 10})
+	if n, ts := state(7202); n != 1 || ts == 0 {
+		t.Fatalf("7202 应达标，实得 %d/%g", n, ts)
+	}
+
 	// 7301 Maggot 钓组(29) 稀有鱼。
 	catch(qualificationEvent{Species: "carp", Grade: 3, RigType: 29})
 	if n, ts := state(7301); n != 1 || ts == 0 {

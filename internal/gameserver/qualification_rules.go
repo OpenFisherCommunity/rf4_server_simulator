@@ -419,8 +419,8 @@ var qualificationRules = []qualificationRuleDef{
 	{ID: 7103, Event: qevFishLanded, Counted: qCountSingle(qRigIn(24, 25, 26, 27, 28, 29, 30, 31, 32, 34), qSpeciesIn("c_barbel"), qGradeAtLeast(3))},
 	// 阶段 3
 	{ID: 7201, Event: qevFishLanded, Counted: qCountSingle(qBaitClassIn(9, 17), qBaitSizeAtMost(10), qGradeAtLeast(3))},
-	// 7202 人造玉米=zbs 前缀（待实机核对）。
-	{ID: 7202, Event: qevFishLanded, Counted: qCountSingle(qBaitPrefix("zbs"), qWeightAtLeast(20000))},
+	// 7202 人造玉米按 item_def 饵类 10 判定（item_id 前缀 crn_，规则表 F10=10）。
+	{ID: 7202, Event: qevFishLanded, Counted: qCountSingle(qBaitClassIn(10), qWeightAtLeast(20000))},
 	{ID: 7203, Event: qevFishLanded, Counted: qCountSingle(qRigIn(24, 25, 26, 27, 28, 29, 30, 31, 32, 34), qSpeciesIn("carp", "m_carp"), qGradeAtLeast(3))},
 	// 阶段 4
 	{ID: 7301, Event: qevFishLanded, Counted: qCountSingle(qRigIn(29), qGradeAtLeast(3))},
