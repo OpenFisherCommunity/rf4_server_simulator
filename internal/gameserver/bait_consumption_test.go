@@ -328,25 +328,25 @@ func TestBaitConsumptionThroughBiteAndReplay(t *testing.T) {
 	if row == nil || baitQuantity(row) != 4 {
 		t.Fatal("replayed hook confirmation consumed bait")
 	}
-	// 14/12 跑鱼 = 搏鱼终局：此刻扣一次，且重复终局不再扣。
+	// 14/12 未知帧终局：扣 1 补 1，重复终局不再扣。
 	if _, ok := hFishingLeft(&Ctx{Sess: sess, Main: 14, Sub: 12, Log: logging.Discard()}); !ok {
 		t.Fatal("14/12 fish-left was not handled")
 	}
 	row, _ = db.GetItemByGUID(t.Context(), source)
-	if row == nil || baitQuantity(row) != 4 {
-		t.Fatal("fight end did not consume exactly one unit")
+	if row == nil || baitQuantity(row) != 3 {
+		t.Fatal("fight end did not consume-and-refill exactly one unit")
 	}
 	if _, ok := hFishingLeft(&Ctx{Sess: sess, Main: 14, Sub: 12, Log: logging.Discard()}); !ok {
 		t.Fatal("replayed 14/12 fish-left was not handled")
 	}
 	row, _ = db.GetItemByGUID(t.Context(), source)
-	if row == nil || baitQuantity(row) != 4 {
+	if row == nil || baitQuantity(row) != 3 {
 		t.Fatal("replayed fight end consumed another bait")
 	}
-	if len(s.currentBaits(t.Context(), rod)) != 0 {
-		t.Fatal("consumed bait still mounted after fight end")
+	if len(s.currentBaits(t.Context(), rod)) != 1 {
+		t.Fatal("rod should stay baited after fight-end refill")
 	}
-	// 重新武装搏鱼态：搏鱼中（CastActive 且鱼在钩上）补饵调用不预留。
+	// 重新武装搏鱼态：补饵已兑现，下一次抛竿不预留第二份。
 	st.mu.Lock()
 	st.CastActive = true
 	st.Pending = pending
@@ -356,7 +356,7 @@ func TestBaitConsumptionThroughBiteAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _ = db.GetItemByGUID(t.Context(), source)
-	if row == nil || baitQuantity(row) != 4 {
+	if row == nil || baitQuantity(row) != 3 {
 		t.Fatal("preparation during fight reserved another bait")
 	}
 	st.mu.Lock()
@@ -367,7 +367,7 @@ func TestBaitConsumptionThroughBiteAndReplay(t *testing.T) {
 	}
 	row, _ = db.GetItemByGUID(t.Context(), source)
 	if row == nil || baitQuantity(row) != 3 || len(s.currentBaits(t.Context(), rod)) != 1 {
-		t.Fatal("next cast did not reserve exactly one replacement")
+		t.Fatal("next cast reserved an extra replacement after fight-end refill")
 	}
 }
 

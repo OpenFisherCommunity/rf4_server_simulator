@@ -774,6 +774,25 @@ func (s *Session) pushBaitChange(change baitChange) {
 	s.Push4_22ItemGUIDs(change.Updated)
 }
 
+// reloadBaitAfterTerminal 在脱钩离水终局补回被消耗的饵。
+// 仅用于 hFishingLeft 的 14/12 未知帧终局（CastActive=false，竿回手持），
+// 与 14/4 共用同一份幂等记录。
+func (s *Server) reloadBaitAfterTerminal(ctx *Ctx, rod string) {
+	if s.DB == nil || rod == "" || ctx == nil || ctx.Sess == nil {
+		return
+	}
+	change, err := s.reloadBaitForCast(ctx.Sess.pushCtx(), ctx.Sess.Userid, rod)
+	if err != nil {
+		ctx.Log.Warn("脱钩后立即补饵失败", "rod", shortGUID(rod), "err", err)
+		return
+	}
+	if len(change.Updated) > 0 || len(change.Removed) > 0 {
+		ctx.Sess.pushBaitChange(change)
+		ctx.Log.Info("脱钩后立即补饵", "rod", shortGUID(rod),
+			"updated", len(change.Updated), "removed", len(change.Removed))
+	}
+}
+
 func (s *Server) pushBaitedFish(sess *Session, f *RolledFish, rod string, rigType int64) bool {
 	hook := f.HookGUID
 	if hook == "" {

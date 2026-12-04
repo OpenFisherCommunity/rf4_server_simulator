@@ -7,7 +7,7 @@ package gameserver
 // 四个出口共享 txn(uid,'bait_bite',FishGUID) 幂等键。
 
 import (
-	"strings"
+	"database/sql"
 	"testing"
 
 	"rf4server/internal/logging"
@@ -93,17 +93,21 @@ func TestEscapeConsumesBaitOnceAfterFight(t *testing.T) {
 	st.Resolved = false
 	st.mu.Unlock()
 
+	// 无 Tree 的 14/12（f0=0）走未知帧终局，扣 1 补 1 后来源堆 5→3。
 	if _, ok := hFishingLeft(&Ctx{Sess: sess, Main: 14, Sub: 12, Log: logging.Discard()}); !ok {
 		t.Fatal("14/12 fish-left was not handled")
 	}
-	if row, _ := db.GetItemByGUID(t.Context(), source); row == nil || baitQuantity(row) != 4 {
-		t.Fatalf("fight end did not consume exactly one unit: %+v", row)
+	if row, _ := db.GetItemByGUID(t.Context(), source); row == nil || baitQuantity(row) != 3 {
+		t.Fatalf("fight end did not consume-and-refill exactly one unit: %+v", row)
 	}
 	if row, _ := db.GetItemByGUID(t.Context(), child); row != nil {
 		t.Fatalf("consumed bait child still exists: %+v", row)
 	}
-	// 终局扣饵必须推 4/21（饵消失），客户端此时已离开搏鱼态。终局推送集合
-	// 有界（播报 + 4/21 + 竿树重建），awaitPushEnvelope 超时即失败。
+	var mounted int
+	if err := db.SQL.QueryRow(`SELECT COUNT(*) FROM item WHERE rig_guid=? AND item_id='worm_01' AND qty>0`, rod.GUID).Scan(&mounted); err != nil || mounted != 1 {
+		t.Fatalf("fight end did not refill mounted bait: mounted=%d err=%v", mounted, err)
+	}
+	// 终局推送 4/21 与补挂后的 4/22。
 	sawBaitRemoval := false
 	for !sawBaitRemoval {
 		env := awaitPushEnvelope(t, gc)
@@ -111,20 +115,17 @@ func TestEscapeConsumesBaitOnceAfterFight(t *testing.T) {
 			sawBaitRemoval = true
 		}
 	}
-	// 重复 14/12：幂等键挡住，不再扣。
+	// 重复 14/12：幂等，不扣不补。
 	if _, ok := hFishingLeft(&Ctx{Sess: sess, Main: 14, Sub: 12, Log: logging.Discard()}); !ok {
 		t.Fatal("replayed 14/12 was not handled")
 	}
-	if row, _ := db.GetItemByGUID(t.Context(), source); row == nil || baitQuantity(row) != 4 {
+	if row, _ := db.GetItemByGUID(t.Context(), source); row == nil || baitQuantity(row) != 3 {
 		t.Fatalf("replayed fight end consumed another unit: %+v", row)
 	}
-	// 终局扣饵写 rebait:0（含 hook 归属的 JSON 形态），下一竿自动补同种饵的循环保留。
+	// 补饵已兑现：rebait:0 清空。
 	var rebait string
-	if err := db.SQL.QueryRow(`SELECT value FROM rod_setting WHERE guid=? AND key='rebait:0'`, rod.GUID).Scan(&rebait); err != nil {
-		t.Fatalf("rebait:0 setting missing after fight-end consumption: %v", err)
-	}
-	if !strings.Contains(rebait, "worm_01") {
-		t.Fatalf("rebait:0 = %q, want worm_01 request", rebait)
+	if err := db.SQL.QueryRow(`SELECT value FROM rod_setting WHERE guid=? AND key='rebait:0'`, rod.GUID).Scan(&rebait); err != sql.ErrNoRows {
+		t.Fatalf("rebait:0 should be cleared after immediate refill: %q err=%v", rebait, err)
 	}
 }
 
@@ -237,15 +238,20 @@ func TestMarineStrikeDoesNotConsumeMountedBait(t *testing.T) {
 	if row, _ := db.GetItemByGUID(t.Context(), child); row == nil {
 		t.Fatal("marine strike removed the mounted bait child before fight end")
 	}
-	// 终局（14/12）扣一次。
+	// 终局：扣 1 补 1。
 	if _, ok := hFishingLeft(&Ctx{Sess: sess, Main: 14, Sub: 12, Log: logging.Discard()}); !ok {
 		t.Fatal("14/12 fish-left was not handled")
 	}
-	if row, _ := db.GetItemByGUID(t.Context(), source); row == nil || baitQuantity(row) != 4 {
-		t.Fatalf("fight end did not consume exactly one unit: %+v", row)
+	if row, _ := db.GetItemByGUID(t.Context(), source); row == nil || baitQuantity(row) != 3 {
+		t.Fatalf("fight end did not consume-and-refill exactly one unit: %+v", row)
 	}
 	if row, _ := db.GetItemByGUID(t.Context(), child); row != nil {
 		t.Fatalf("consumed bait child still exists after fight end: %+v", row)
+	}
+	// 海钓 rig 50-54 直接查钓组挂载实例。
+	var mounted int
+	if err := db.SQL.QueryRow(`SELECT COUNT(*) FROM item WHERE rig_guid=? AND item_id='worm_01' AND qty>0`, rod.GUID).Scan(&mounted); err != nil || mounted != 1 {
+		t.Fatalf("fight end should leave the rod baited: mounted=%d err=%v", mounted, err)
 	}
 }
 

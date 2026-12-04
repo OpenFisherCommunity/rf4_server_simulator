@@ -1786,6 +1786,7 @@ func hFishingLeft(ctx *Ctx) ([]byte, bool) {
 			srv.repushPromotedAfterTakeover(ctx.Sess, st)
 			return nil, true
 		}
+		// f0=1/2/8 钓组仍在水中，补饵留给后续咬钩或 14/4 结算。
 		if castActive && inWater {
 			srv.scheduleBiteState(ctx.Sess, st, false, false)
 		}
@@ -1820,6 +1821,8 @@ func hFishingLeft(ctx *Ctx) ([]byte, bool) {
 			ctx.Log.Warn("脱钩后鱼饵扣减失败", "fish", pending.FishGUID, "err", err)
 		}
 	}
+	// 14/12 未知帧终局（竿回手持）：在此兑现 rebait:N。
+	srv.reloadBaitAfterTerminal(ctx, rodGUID)
 	return nil, true
 }
 
