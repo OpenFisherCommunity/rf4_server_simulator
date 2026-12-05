@@ -365,9 +365,7 @@ func (s *Server) fishingEndSettle(ctx *Ctx) ([]byte, bool) {
 	st.finishMu.Lock()
 	defer st.finishMu.Unlock()
 	st.mu.Lock()
-	if st.biteTimer != nil {
-		st.biteTimer.Stop()
-	}
+	st.cancelBiteTimerLocked()
 	st.CastActive = false
 	pending := st.Pending
 	hooked := st.Hooked

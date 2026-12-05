@@ -31,6 +31,7 @@ const (
 	tunableHookNibbleEnabled      = "hook_nibble_enabled"
 	tunableHookSpawnMatchStrength = "hook_spawn_match_strength"
 	tunableTwoStageHuntEnabled    = "two_stage_hunt_enabled"
+	tunableBiteWatchdogEnabled    = "bite_watchdog_enabled"
 )
 
 func (s *Server) hookNibbleEnabled() bool {

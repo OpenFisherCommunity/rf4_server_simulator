@@ -734,6 +734,8 @@
  "admin.rules.t865": "钓鱼时精力不恢复",
  "admin.rules.t867": "鱼会先嘬饵",
  "admin.rules.t869": "饵效控速",
+ "admin.rules.bite_watchdog": "咬钩链巡检兜底",
+ "admin.rules.bite_watchdog_desc": "关掉后不再自动补咬钩 timer（回滚用）",
  "admin.rules.t878": "当前",
  "admin.rules.t884": "玩法开关",
  "admin.rules.t885": "出鱼与奖杯",
