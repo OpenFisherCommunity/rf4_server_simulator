@@ -340,15 +340,132 @@ func TestQualificationCarpAndBreamListsFollowWireRules(t *testing.T) {
 	if n, ts := state(5303); n != 1 || ts == 0 {
 		t.Fatalf("5303 应计入东方欧鳊，实得 %d/%g", n, ts)
 	}
-	// 7603：丁克斯带形鲤是名单里的第 6 种，集满 5 种即完成。
+	// 7603：名单 + 奖杯档。5007 F12=[3,4] 与文案 trophy 都要求奖杯个体。
+	catch(qualificationEvent{Species: "n_carp", Grade: 2})
+	if n, _ := state(7603); n != 0 {
+		t.Fatalf("7603 未达标个体不应计数，实得 %d", n)
+	}
 	for _, species := range []string{"n_carp", "r_carp", "l_carp", "m_carp_red"} {
-		catch(qualificationEvent{Species: species})
+		catch(qualificationEvent{Species: species, Grade: 3})
 	}
 	if n, _ := state(7603); n != 4 {
-		t.Fatalf("7603 四种后应为 4，实得 %d", n)
+		t.Fatalf("7603 四种奖杯鲤后应为 4，实得 %d", n)
 	}
-	catch(qualificationEvent{Species: "din_l_carp"})
+	catch(qualificationEvent{Species: "din_l_carp", Grade: 3})
 	if n, ts := state(7603); n != 5 || ts == 0 {
 		t.Fatalf("7603 丁克斯带形鲤应作为第 5 种完成，实得 %d/%g", n, ts)
+	}
+}
+
+// 分支 7「任何发丝钓组」的名单必须与 5007.Idx9 一致。
+// 旧实现把 BottomMethod(16) 与浮钓 PopUp(31) 弄反了：按面板用 16 号发丝钓组钓的鱼
+// 不计数，而面板没写的 31 反而计数，玩家按面板做任务会白钓。
+func TestQualificationHairRigTypesFollowWire(t *testing.T) {
+	s, db := newDetachTestServer(t)
+	if err := db.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	sess := newProbeSess(s)
+	ctx := &Ctx{Sess: sess, Log: logging.Discard()}
+	land := func(guid, species string, rig int64) map[int64]store.QualificationState {
+		t.Helper()
+		return s.evaluateQualifications(ctx, qualificationEvent{
+			Kind: qevFishLanded, CatchGUID: guid, Species: species, RigType: rig,
+		})
+	}
+
+	// 5603 之外再验 7001：16 号发丝钓组必须计数。
+	if ch := land("hair16", "carp", 16); ch[7001].RuleID == 0 {
+		t.Fatal("7001 应计入 BottomMethod(16) 发丝钓组")
+	}
+	// 31 是浮钓 PopUp，不在 5007 名单里，不应计数。
+	before, _ := db.QualificationStates(t.Context(), sess.Userid)
+	n := len(before[7001].Counted)
+	land("hair31", "tench", 31)
+	after, _ := db.QualificationStates(t.Context(), sess.Userid)
+	if len(after[7001].Counted) != n {
+		t.Fatalf("7001 不应计入 31 号浮钓 PopUp，实得 %d -> %d", n, len(after[7001].Counted))
+	}
+
+	// 5007 名单里的每个发丝钓组都必须被「任何发丝钓组」放行。
+	// 7001 按鱼种去重且已封顶、7003 的 1 尾即完成，都不能逐钓组重复计数，
+	// 因此直接校验判定侧的钓组白名单与 5007 完全一致。
+	want := map[int64]bool{16: true, 24: true, 25: true, 26: true, 27: true,
+		28: true, 29: true, 30: true, 32: true, 34: true}
+	got := make(map[int64]bool, len(hairRigTypes))
+	for _, rig := range hairRigTypes {
+		got[rig] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("hairRigTypes 数量=%d，5007 为 %d", len(got), len(want))
+	}
+	for rig := range want {
+		if !got[rig] {
+			t.Fatalf("hairRigTypes 缺少 5007 里的钓组 %d", rig)
+		}
+	}
+	for rig := range got {
+		if !want[rig] {
+			t.Fatalf("hairRigTypes 含有 5007 没有的钓组 %d", rig)
+		}
+	}
+}
+
+// 5501 文案写 Hair Rig，5007 只给浮钓发丝(30)；31 浮钓 PopUp 不计。
+// 2601「除维基外的汲钩钓组」在 5007 里含 Sbirolino 软饵(20)，服务端必须一并接受。
+func TestQualificationRigListsFollowWire(t *testing.T) {
+	s, db := newDetachTestServer(t)
+	if err := db.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	sess := newProbeSess(s)
+	ctx := &Ctx{Sess: sess, Log: logging.Discard()}
+	land := func(guid string, rig int64, grade int64) map[int64]store.QualificationState {
+		t.Helper()
+		return s.evaluateQualifications(ctx, qualificationEvent{
+			Kind: qevFishLanded, CatchGUID: guid, Species: "perch",
+			Grade: grade, RigType: rig, RodType: rodTypeMatch,
+		})
+	}
+
+	// 5501：竞赛竿 + 浮钓发丝(30) 奖杯鱼计数；31 不计。
+	if ch := land("5501-30", 30, 3); ch[5501].CompletedTS == 0 {
+		t.Fatal("5501 应接受浮钓发丝钓组(30)")
+	}
+	if ch := land("5501-31", 31, 3); ch[5501].RuleID != 0 {
+		t.Fatal("5501 不应接受 31 号浮钓 PopUp（5007 只列 30）")
+	}
+
+	// 2601：Sbirolino 软饵(20) 在 5007 名单内，奖杯鱼应计数。
+	if ch := land("2601-20", 20, 3); ch[2601].RuleID == 0 {
+		t.Fatal("2601 应接受 Sbirolino 软饵钓组(20)")
+	}
+	// 维基(11) 按文案显式排除。
+	if ch := land("2601-11", 11, 3); ch[2601].RuleID != 0 {
+		t.Fatal("2601 应排除维基钓组(11)")
+	}
+}
+
+// 1301 文案与 5007 都写「至少四米深」（F20=4.0 米），服务端必须按 400cm 判；
+// 旧值写成 300cm，会让 3 米抛投的鱼也计入。
+func TestQualification1301DepthIsFourMeters(t *testing.T) {
+	s, db := newDetachTestServer(t)
+	if err := db.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	sess := newProbeSess(s)
+	ctx := &Ctx{Sess: sess, Log: logging.Discard()}
+	land := func(guid string, depthCM int64) map[int64]store.QualificationState {
+		t.Helper()
+		return s.evaluateQualifications(ctx, qualificationEvent{
+			Kind: qevFishLanded, CatchGUID: guid, Species: "perch",
+			Grade: 3, Bait: "crank_probe", BaitCat: 17, DepthCM: depthCM,
+		})
+	}
+	if ch := land("1301-300", 300); ch[1301].RuleID != 0 {
+		t.Fatal("1301 不应接受 3 米深度（文案与 5007 均为至少 4 米）")
+	}
+	if ch := land("1301-400", 400); ch[1301].CompletedTS == 0 {
+		t.Fatal("1301 应接受 4 米深度")
 	}
 }
