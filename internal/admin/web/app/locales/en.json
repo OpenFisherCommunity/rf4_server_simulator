@@ -734,6 +734,8 @@
  "admin.rules.t865": "No stamina recovery while fishing",
  "admin.rules.t867": "Fish nibble first",
  "admin.rules.t869": "Bait-driven pacing",
+ "admin.rules.bite_watchdog": "Bite-chain watchdog",
+ "admin.rules.bite_watchdog_desc": "Off disables automatic bite-timer rescue (rollback switch)",
  "admin.rules.t878": "Current",
  "admin.rules.t884": "Rule toggles",
  "admin.rules.t885": "Spawning & trophies",

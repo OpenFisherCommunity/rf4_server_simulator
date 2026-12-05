@@ -3435,10 +3435,11 @@ func (s *Server) onRodBiteTimerTicket(uid int64, st *FishState, ticket fishingTi
 		return
 	}
 	if !s.canFishWithBait(s.dbCtx(), uid, st.GearGuid) {
-		// 空竿
+		rodGUID := st.GearGuid
 		st.Pending = nil
 		st.Resolved = true
 		st.mu.Unlock()
+		s.log.Info("咬钩到点但竿上无饵，按空竿处理", "rod", shortGUID(rodGUID))
 		return
 	}
 	// 路亚空轮到点：按独立间隔重抽整组饵效；仍未抽中则继续重排。

@@ -209,9 +209,14 @@ func (s *Server) Serve(ln net.Listener) error {
 	cleanupStop := make(chan struct{})
 	cleanupDone := make(chan struct{})
 	go s.runDrinkUseReceiptCleanup(cleanupStop, cleanupDone)
+	biteWatchdogStop := make(chan struct{})
+	biteWatchdogDone := make(chan struct{})
+	go s.runBiteWatchdog(biteWatchdogStop, biteWatchdogDone)
 	defer func() {
 		close(cleanupStop)
 		<-cleanupDone
+		close(biteWatchdogStop)
+		<-biteWatchdogDone
 	}()
 	for {
 		nc, err := ln.Accept()
