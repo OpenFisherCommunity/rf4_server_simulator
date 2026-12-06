@@ -678,7 +678,7 @@
  "admin.rules.bite": "Plans d'eau et activité de touche",
  "admin.rules.close_2": "Une fois désactivé, les points de vie restent toujours au maximum et les remèdes ne sont pas consommés.",
  "admin.rules.close_3": "L'énergie cesse de se régénérer tant que la canne est à l'eau et reprend une fois la canne retirée. Désactivé, elle se régénère normalement en continu.",
- "admin.rules.close_4": "Avant de mordre, le poisson tâte l'appât à plusieurs reprises ; un ferrage trop précoce rate la prise. Une fois désactivé, le premier ferrage ne déclenche pas de tâtage.",
+ "admin.rules.close_4": "N'agit que sur le ferrage lui-même : activé, le serveur préjuge un « tâtage » d'après la taille de l'hameçon et le poids du poisson ; un ferrage jugé ainsi rate la prise et relance un poisson. Désactivé, ce préjugé est supprimé, mais un poisson plus lourd que la capacité de l'hameçon peut encore ne pas tenir et le ferrage rate quand même. Ne change ni la vitesse des touches ni la fenêtre de ferrage.",
  "admin.rules.count": "Saisissez des quantités relatives : la conversion en pourcentage est automatique.",
  "admin.rules.discard": "Abandonner et changer",
  "admin.rules.fish": "Les leurres sont filtrés selon le régime des espèces. En pêche au flotteur, quand le point de chute dispose de données de profondeur, plus l'appât s'éloigne de la couche d'activité, plus la pondération de l'espèce diminue.",

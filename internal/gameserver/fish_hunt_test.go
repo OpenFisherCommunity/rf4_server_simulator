@@ -443,6 +443,38 @@ func TestDisabledNibbleStillHooksPendingNibble(t *testing.T) {
 	}
 }
 
+// TestDisabledNibbleStillVetoesOnHookRetention 锁定后台说明的真实语义：关闭嘬饵总开关
+// 只跳过「按钩型预判 nibble」，不跳过首次确认时的保持率抽样（hookRetentionFails）。
+// 鱼重超过钩容量时 HookHoldP<1，14/11 仍可能被否决并重新排鱼——后台文案若写成
+// 「关闭后不会判嘬饵」就是错的，本用例让该文案与实现漂移时测试变红。
+func TestDisabledNibbleStillVetoesOnHookRetention(t *testing.T) {
+	s, _ := newRigTestServer(t)
+	setWeatherTestTunable(t, s, tunableHookNibbleEnabled, "0")
+	if s.hookNibbleEnabled() {
+		t.Fatal("本用例前提：嘬饵总开关必须关闭")
+	}
+	sess, _ := newTunnelProbe(t, s)
+	st := s.stateFor(sess.Userid)
+	// HookHoldP 极小 → rand.Float64() > HookHoldP 恒成立，保持率抽样必然失败。
+	fish := &RolledFish{Species: "crucian", Grade: 1, WeightG: 120,
+		BiteQuality: "solid", HookHoldP: 1e-9}
+	st.mu.Lock()
+	st.CastActive, st.InWater, st.Resolved, st.Pending = true, true, false, fish
+	st.mu.Unlock()
+	if _, ok := hFishingHooked(miscCtx(sess, 14, 11, nil)); !ok {
+		t.Fatal("关闭嘬饵后的 14/11 处理失败")
+	}
+	st.mu.Lock()
+	vetoed := !st.Hooked && st.Pending == nil && fish.BiteQuality == "nibble"
+	st.cancelBiteTimerLocked()
+	st.cancelPendingTimerLocked()
+	st.mu.Unlock()
+	if !vetoed {
+		t.Fatalf("关闭总开关后保持率失败仍须否决并重排: hooked=%v pending=%v quality=%q",
+			st.Hooked, st.Pending != nil, fish.BiteQuality)
+	}
+}
+
 func TestDuplicateHookedConfirmationIsIdempotent(t *testing.T) {
 	s, _ := newRigTestServer(t)
 	sess, _ := newTunnelProbe(t, s)
