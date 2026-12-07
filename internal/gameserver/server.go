@@ -163,6 +163,10 @@ type Server struct {
 	reelPartFallbackDefs []*store.ItemDef
 	reelPartFallbackErr  error
 
+	// 客户端配置包（1/4 的 type_1）按装备覆盖重写后的缓存。
+	// 客户端启动时会重新拉这份表，详情页读的就是它。
+	gearCfg gearConfigCache
+
 	// 测试注入的随机源；nil 时使用全局 rand。
 	randFloat func() float64
 }

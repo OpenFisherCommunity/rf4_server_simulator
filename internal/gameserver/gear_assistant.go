@@ -67,6 +67,9 @@ func parseGearCommand(text string) gearCommand {
 		head = "stamina"
 	case "3", "酒兴", "喝酒", "饮酒", "drink":
 		head = "drink"
+	case "4", "数值", "数值表", "面板", "属性", "readout", "stats":
+		// 数值表不是开关，直接回一张表就走。
+		return gearCommand{mode: "readout"}
 	case "开", "开启", "关", "关闭", "状态", "on", "enable", "y", "k", "off", "disable", "n", "g", "status", "query", "info", "describe", "back", "b", "返回":
 		// 两级菜单之前的单字指令，语义是满红不爆。保留成一级快捷别名：
 		// 老玩家不必先记序号，也不会因为菜单化而失去「开关」这个动作。
@@ -147,7 +150,7 @@ func gearReply(f gearFeature, action string, enabled bool, language string) (nex
 }
 
 func gearAssistantHelp(language string) string {
-	ids := []i18n.MessageID{msgGearOverloadMenu, msgGearStaminaMenu, msgGearDrinkMenu}
+	ids := []i18n.MessageID{msgGearOverloadMenu, msgGearStaminaMenu, msgGearDrinkMenu, msgGearReadoutMenu}
 	items := make([]string, len(ids))
 	// 每行下面都跟一条分隔线（含最后一行），形成下划线效果。
 	for i := range items {
@@ -229,6 +232,10 @@ func (s *Server) receiveGearAssistant(ctx *Ctx, text string) ([]byte, bool) {
 		return s.gearAssistantReplyText(ctx, uid, gearAssistantHelp(s.chatLanguage()))
 	case "unknown":
 		return s.gearAssistantReplyText(ctx, uid, gearAssistantHelp(s.chatLanguage()))
+	case "readout":
+		// 不发邮件：邮件要玩家点开才看得见。这条直接把生效值推到屏幕上。
+		s.pushCurrentGearReadout(ctx.Sess.pushCtx(), uid)
+		return []byte{0x00}, true
 	}
 	// cmd.mode == "cmd"：进入对应二级
 	s.gearMenuSet(uid, cmd.feature)

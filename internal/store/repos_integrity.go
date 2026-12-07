@@ -40,6 +40,12 @@ var RuntimeTables = []string{
 	"fish_weight_override", "fish_weight_base", "fish_bite_setting", "fish_grade_lines", "skill_link",
 	"fish_ecology", "skill_fish_effect_def", "skill_cast_effect_def", "hook_bite_profile", "fish_bait_override",
 	"fish_zone", "fish_zone_fish",
+	// 装备型号属性覆盖：运营数据，不是玩家存档（背包里的实例快照才是玩家数据），
+	// 也不进静态库备份；换档存档不该带着它走。
+	"item_attr_override", "reel_spec_override",
+	// 技能加成覆盖：运营数据。skill_cast_effect_def 每次启动会被内置种子重写，
+	// 想让玩家改的加成活过重启只能另存一张表，接在 learnedCastSkillPct 上。
+	"skill_effect_override",
 	// 生态编辑器：手涂鱼群/水域/热点、活跃度快照、权重刻度与热点倍率真源。
 	"fish_paint", "brush_weight_preset", "fish_active_zone", "fish_water_mask",
 	"fish_global_zone_points", "fish_active_boost",

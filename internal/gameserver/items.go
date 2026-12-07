@@ -613,6 +613,16 @@ func (s *Server) canonicalizeItemPhysicalFields(ctx context.Context, it *store.I
 			changed = true
 		}
 	}
+	// 竿的灵敏度在实例上是单独一格（cnolibojkao f7）：创建时就从定义抄过（实测
+	// cast_10160_F70H 的 f6=强度×耐久 41.679、f7=0.883=静态 ddebfbbjppk），但重投影
+	// 路径以前没有它，于是后台改完灵敏度，手上那件仍是出厂值，那一行永远不会动。
+	if def.Category == gearCatRod {
+		if idx := fieldIdxByCS(class, gearAttrSensitivity); idx >= 0 {
+			if v := itemDefF32(def, gearAttrSensitivity); v > 0 && setWireFloat(fields, class, idx, v) {
+				changed = true
+			}
+		}
+	}
 	// 渔轮刹车片子是嵌套实例，客户端使用它自己的 f0。其值必须来自当前
 	// 安装摩擦片的定义，而不是母轮出厂摩擦片，否则重登后摩擦力会归位。
 	if class == "dgjinoebdop" {
@@ -770,7 +780,7 @@ func (s *Server) canonicalizeReelStrength(ctx context.Context, it *store.Item, f
 	if it == nil || it.WireClass != "dgjinoebdop" {
 		return false
 	}
-	if spec, ok := reelRootSpec(it.ItemID); ok {
+	if spec, ok := s.reelRootSpecFor(ctx, it.ItemID); ok {
 		_, _, bearingDur := s.reelPartStateFromRow(ctx, it, reelPartCatBearing)
 		return setWireFloat(fields, it.WireClass, fieldIdxByCS(it.WireClass, csStrength), spec*clampUnit(bearingDur))
 	}

@@ -1,0 +1,628 @@
+[
+ {
+  "node_id": 302,
+  "default_seq": 18,
+  "seqs": [
+   18
+  ],
+  "name_zh": "用飞德钓竿捕钓",
+  "max_level": 7,
+  "seen_levels": [
+   1
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 304,
+  "default_seq": 27,
+  "seqs": [
+   27
+  ],
+  "name_zh": "使用链斗式（搭配倒吊）钓组",
+  "max_level": 3,
+  "seen_levels": [
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 306,
+  "default_seq": 29,
+  "seqs": [
+   29
+  ],
+  "name_zh": "使用直排(in-line)钓组",
+  "max_level": 3,
+  "seen_levels": [
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 308,
+  "default_seq": 30,
+  "seqs": [
+   30
+  ],
+  "name_zh": "使用环型钓组",
+  "max_level": 3,
+  "seen_levels": [
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 310,
+  "default_seq": 20,
+  "seqs": [
+   20
+  ],
+  "name_zh": "使用鲤鱼竿捕钓",
+  "max_level": 7,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 318,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用传统发丝钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 319,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用雪人钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 320,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用传统Pop-Up钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 321,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用Hinged Stiff钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 322,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用Chod钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 323,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用蛆虫钓组（maggot rig）",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 324,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用传统方法钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 325,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用Pop-Up方法钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 326,
+  "default_seq": 28,
+  "seqs": [
+   28
+  ],
+  "name_zh": "使用Zig钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 502,
+  "default_seq": 21,
+  "seqs": [
+   21
+  ],
+  "name_zh": "使用固定浮标钓组技术",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 504,
+  "default_seq": 22,
+  "seqs": [
+   22
+  ],
+  "name_zh": "使用博洛尼亚钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 506,
+  "default_seq": 23,
+  "seqs": [
+   23
+  ],
+  "name_zh": "使用滑动钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 507,
+  "default_seq": 16,
+  "seqs": [
+   16
+  ],
+  "name_zh": "用赛竿钓鱼",
+  "max_level": 7,
+  "seen_levels": [
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 508,
+  "default_seq": 24,
+  "seqs": [
+   24
+  ],
+  "name_zh": "使用竞赛钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 518,
+  "default_seq": 0,
+  "seqs": [
+   0
+  ],
+  "name_zh": "使用发丝鲤鱼钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 703,
+  "default_seq": 13,
+  "seqs": [
+   13
+  ],
+  "name_zh": "使用旋转亮片和旋转饵捕钓",
+  "max_level": 3,
+  "seen_levels": [
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 704,
+  "default_seq": 11,
+  "seqs": [
+   11
+  ],
+  "name_zh": "用鱼形硬饵钓鱼",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 706,
+  "default_seq": 5,
+  "seqs": [
+   5
+  ],
+  "name_zh": "汲钩钓组(jigging)",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 707,
+  "default_seq": 6,
+  "seqs": [
+   6
+  ],
+  "name_zh": "使用分支子线",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 710,
+  "default_seq": 8,
+  "seqs": [
+   8
+  ],
+  "name_zh": "使用倒钓钓组(drop shot rig)",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 711,
+  "default_seq": 7,
+  "seqs": [
+   7
+  ],
+  "name_zh": "使用德州钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 712,
+  "default_seq": 9,
+  "seqs": [
+   9
+  ],
+  "name_zh": "使用卡罗莱纳钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 713,
+  "default_seq": 10,
+  "seqs": [
+   10
+  ],
+  "name_zh": "使用维基钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   3
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 714,
+  "default_seq": 56,
+  "seqs": [
+   56
+  ],
+  "name_zh": "使用抽停 (jerkbait) 硬饵的钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 715,
+  "default_seq": 53,
+  "seqs": [
+   53
+  ],
+  "name_zh": "用抽停竿(jerking)捕钓",
+  "max_level": 7,
+  "seen_levels": [
+   1
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 716,
+  "default_seq": 13,
+  "seqs": [
+   13
+  ],
+  "name_zh": "使用勺子路亚",
+  "max_level": 3,
+  "seen_levels": [
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1003,
+  "default_seq": 75,
+  "seqs": [
+   75
+  ],
+  "name_zh": "使用带柳叶亮片的钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1004,
+  "default_seq": 76,
+  "seqs": [
+   76,
+   78
+  ],
+  "name_zh": "使用普通汲钩钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1005,
+  "default_seq": 77,
+  "seqs": [
+   77,
+   79
+  ],
+  "name_zh": "使用鱼肉汲钩钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1,
+   2
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1011,
+  "default_seq": 81,
+  "seqs": [
+   81
+  ],
+  "name_zh": "使用天平钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1012,
+  "default_seq": 82,
+  "seqs": [
+   82
+  ],
+  "name_zh": "使用链斗式钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1018,
+  "default_seq": 83,
+  "seqs": [
+   83
+  ],
+  "name_zh": "使用带硅胶软饵的巨型汲钩钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1019,
+  "default_seq": 84,
+  "seqs": [
+   84
+  ],
+  "name_zh": "使用巨型死鱼汲钩钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1
+  ],
+  "categories": [
+   3
+  ]
+ },
+ {
+  "node_id": 1022,
+  "default_seq": 80,
+  "seqs": [
+   80
+  ],
+  "name_zh": "使用死鱼底部钓组",
+  "max_level": 3,
+  "seen_levels": [
+   1
+  ],
+  "categories": [
+   3
+  ]
+ }
+]

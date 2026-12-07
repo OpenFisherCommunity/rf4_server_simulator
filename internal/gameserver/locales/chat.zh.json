@@ -20,6 +20,7 @@
   "gear_assistant.menu.overload": "1  【满红不爆】",
   "gear_assistant.menu.stamina": "2  【耐力播报】",
   "gear_assistant.menu.drink": "3  【酒兴播报】",
+  "gear_assistant.menu.readout": "4  【渔具数值表】",
   "gear_assistant.error.save": "钓具设置保存失败",
   "gear_assistant.error.read": "钓具设置读取失败",
   "gear_assistant.error.read_unchanged": "钓具设置读取失败，设置未改变",

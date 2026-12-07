@@ -25,6 +25,7 @@ const (
 	msgGearOverloadMenu        i18n.MessageID = "gear_assistant.menu.overload"
 	msgGearStaminaMenu         i18n.MessageID = "gear_assistant.menu.stamina"
 	msgGearDrinkMenu           i18n.MessageID = "gear_assistant.menu.drink"
+	msgGearReadoutMenu         i18n.MessageID = "gear_assistant.menu.readout"
 	msgGearSaveFailed          i18n.MessageID = "gear_assistant.error.save"
 	msgGearReadFailed          i18n.MessageID = "gear_assistant.error.read"
 	msgGearReadUnchanged       i18n.MessageID = "gear_assistant.error.read_unchanged"

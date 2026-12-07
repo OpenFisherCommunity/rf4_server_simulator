@@ -20,6 +20,7 @@
   "gear_assistant.menu.overload": "1  [Защита снастей]",
   "gear_assistant.menu.stamina": "2  [Выносливость рыбы]",
   "gear_assistant.menu.drink": "3  [Эффект алкоголя]",
+  "gear_assistant.menu.readout": "4  [Таблица значений снастей]",
   "gear_assistant.error.save": "Не удалось сохранить настройки снастей",
   "gear_assistant.error.read": "Не удалось прочитать настройки снастей",
   "gear_assistant.error.read_unchanged": "Не удалось прочитать настройки. Изменения не внесены",

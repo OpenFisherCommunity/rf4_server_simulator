@@ -138,6 +138,61 @@ func execStaticSQL(ctx context.Context, execer sqlite.ExecQuerierContext, query 
 	return err
 }
 
+// ensureOverrideTables 在注册 item_def / skill_def 视图之前先把覆盖表建好。
+// SQLite 在查询时才解析视图引用的表，而迁移按文件名顺序执行，远早于覆盖表迁移
+// 的那批静态表查询已经在读 item_def 了。迁移文件本身幂等，这里重放一次不会冲突，
+// 且表的形状仍然只在迁移文件里写一份。
+func ensureOverrideTables(ctx context.Context, execer sqlite.ExecQuerierContext) error {
+	for _, name := range overrideMigrations {
+		ddl, err := migrationsFS.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("读取覆盖表迁移 %s: %w", name, err)
+		}
+		if err := execStaticSQL(ctx, execer, string(ddl)); err != nil {
+			return fmt.Errorf("创建覆盖表 %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// Item_def 是唯一带运行时覆盖层的静态表。视图把 main.item_attr_override 按行
+// 合并进来，于是全仓所有不带 schema 的 item_def 查询（物品装配、钓具物理、后台
+// 列表）都从同一处拿到覆盖值，不必每个读取点各写一遍查表逻辑。
+// json_valid 是手改补丁的兜底：解不出来的值退回静态 attrs，而不是让整个进程
+// 每个 item_def 查询都报错。
+// overrideMigrations 是视图会 JOIN 的覆盖表定义。它们必须在第一条静态表查询之前
+// 就存在：迁移按文件名顺序执行，而远早于覆盖表迁移的那批迁移已经在读 item_def 了。
+var overrideMigrations = []string{
+	"migrations/00103_item_attr_override.sql",
+	"migrations/00105_skill_effect_override.sql",
+}
+
+const (
+	itemDefTable         = "item_def"
+	itemDefOverrideTable = "item_attr_override"
+	itemDefViewSQL       = `CREATE TEMP VIEW %s AS
+		SELECT d.numeric_id, d.item_id, d.category, d.kind, d.brand,
+		       CASE
+		           WHEN o.item_id IS NULL OR json_valid(o.attrs_patch)=0 THEN d.attrs_json
+		           ELSE json_patch(d.attrs_json, o.attrs_patch)
+		       END AS attrs_json
+		FROM static.item_def d
+		LEFT JOIN main.%s o ON o.item_id = d.item_id`
+
+	skillDefTable = "skill_def"
+	// skillDefViewSQL 把技能节点的覆盖合并进 skill_def。技能树下发、学习判定、身份表、
+	// 加成汇总四处读取都走这张表，所以在视图里合并一次即可，不在各读取点重复判断。
+	skillDefViewSQL = `CREATE TEMP VIEW %s AS
+		SELECT d.cat_id, d.node_id,
+		       COALESCE(o.unlock_pct, d.unlock_pct) AS unlock_pct,
+		       COALESCE(o.max_level,  d.max_level)  AS max_level,
+		       d.effect_pct, d.group_id,
+		       COALESCE(o.enabled,  d.enabled)     AS enabled,
+		       d.ordinal
+		FROM static.skill_def d
+		LEFT JOIN main.%s o ON o.node_id = d.node_id`
+)
+
 func prepareStaticConnection(ctx context.Context, conn driver.Conn, state *staticState) error {
 	if state == nil {
 		return nil
@@ -149,9 +204,22 @@ func prepareStaticConnection(ctx context.Context, conn driver.Conn, state *stati
 	if err := execStaticSQL(ctx, execer, `ATTACH DATABASE ? AS static`, sqliteReadOnlyURI(state.path)); err != nil {
 		return fmt.Errorf("ATTACH 静态配置库（只读）: %w", err)
 	}
+	if err := ensureOverrideTables(ctx, execer); err != nil {
+		return err
+	}
 	for _, table := range StaticTables {
 		stmt := fmt.Sprintf(`CREATE TEMP VIEW %s AS SELECT * FROM static.%s`,
 			quoteIdentifier(table), quoteIdentifier(table))
+		if table == itemDefTable {
+			stmt = fmt.Sprintf(itemDefViewSQL,
+				quoteIdentifier(itemDefTable),
+				quoteIdentifier(itemDefOverrideTable))
+		}
+		if table == skillDefTable {
+			stmt = fmt.Sprintf(skillDefViewSQL,
+				quoteIdentifier(skillDefTable),
+				"skill_effect_override")
+		}
 		if err := execStaticSQL(ctx, execer, stmt); err != nil {
 			return fmt.Errorf("创建静态表只读视图 %s: %w", table, err)
 		}

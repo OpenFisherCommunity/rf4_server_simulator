@@ -124,6 +124,18 @@ func NewServer(cfg config.Admin, db *store.DB, log logger, webFS fs.FS) *Server 
 	mux.HandleFunc("POST /api/fish/bite_mode", auth(s.handleBiteModeSet))
 	mux.HandleFunc("GET /api/hooks/profiles", s.handleHookProfiles) // 匿名只读：不登录也能看
 	mux.HandleFunc("POST /api/hooks/profiles", auth(s.handleHookProfileSave))
+	mux.HandleFunc("GET /api/gear/search", s.handleGearSearch)         // 匿名只读：不登录也能看
+	mux.HandleFunc("GET /api/gear/recent", s.handleGearRecent)         // 最近改过的型号，类别下拉旁边的快捷入口
+	mux.HandleFunc("GET /api/gear/attrs", s.handleGearAttrs)           // 匿名只读：不登录也能看
+	mux.HandleFunc("GET /api/gear/overrides", s.handleGearOverrides)   // 匿名只读：不登录也能看
+	mux.HandleFunc("POST /api/gear/attrs", auth(s.handleGearAttrSave)) // 覆盖并刷新存量实例
+	mux.HandleFunc("POST /api/gear/attrs/reset", auth(s.handleGearAttrReset))
+	mux.HandleFunc("GET /api/gear/granted", s.handleGearGranted)            // 匿名只读：不登录也能看
+	mux.HandleFunc("POST /api/gear/granted", auth(s.handleGearGrantedSave)) // 整表替换赠送技能
+	mux.HandleFunc("POST /api/gear/granted/reset", auth(s.handleGearGrantedReset))
+	mux.HandleFunc("GET /api/gear/skills", s.handleGearSkills)           // 匿名只读：不登录也能看
+	mux.HandleFunc("POST /api/gear/skills", auth(s.handleGearSkillSave)) // 每级加成／可点等级
+	mux.HandleFunc("POST /api/gear/skills/reset", auth(s.handleGearSkillReset))
 	mux.HandleFunc("GET /api/bait/prefs", s.handleBaitPrefs)           // 匿名只读：不登录也能看
 	mux.HandleFunc("GET /api/bait/items", s.handleBaitItems)           // 匿名只读：不登录也能看
 	mux.HandleFunc("GET /api/bait/categories", s.handleBaitCategories) // 匿名只读：不登录也能看

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 
 	"rf4server/internal/proto"
 )
@@ -186,6 +188,188 @@ func (s *Server) migrateLegacyZeroDragForce(ctx context.Context) (int, error) {
 	}
 	if err := s.DB.KVSet(ctx, reelFrictionZeroMigrationKey, "done"); err != nil {
 		return fixed, fmt.Errorf("写入摩擦片迁移标记: %w", err)
+	}
+	return fixed, nil
+}
+
+func (s *Server) resyncReelWashers(ctx context.Context, partID string, oldDrag, newDrag float64) (int, error) {
+	if s == nil || s.DB == nil || strings.TrimSpace(partID) == "" || oldDrag <= 0 || newDrag <= 0 {
+		return 0, nil
+	}
+	rows, err := s.DB.SQL.QueryContext(ctx, `SELECT guid FROM item WHERE wire_class=?`, "dgjinoebdop")
+	if err != nil {
+		return 0, err
+	}
+	var guids []string
+	for rows.Next() {
+		var guid string
+		if err := rows.Scan(&guid); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		guids = append(guids, guid)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	changed := 0
+	for _, guid := range guids {
+		row, rerr := s.DB.GetItemByGUID(ctx, guid)
+		if rerr != nil || row == nil {
+			continue
+		}
+		fields, ferr := FieldsFromJSON(row.FieldsJSON)
+		if ferr != nil || len(fields) == 0 {
+			continue
+		}
+		child, def, _, ok := s.selectedReelPart(ctx, fields, reelPartCatWasher)
+		if !ok || child == nil || def == nil || def.ItemID != partID {
+			continue
+		}
+		cur, present, idx := frictionWasherDrag(child)
+		if !present || cur <= 0 || idx < 0 || idx >= len(child.Fields) {
+			continue
+		}
+		// 未磨损判定：当前制动力仍等于「出厂额定 × 工艺」，说明这轮从没被磨过，
+		// 后台改额定前它就是满值。此时不该再按 oldDrag 比例算——oldDrag 是后台
+		// 那次请求带来的旧额定，若摩擦片是改完之后才换/才发放的，轮内实际旧值
+		// 与它并不一致，按比例乘出来就是"一装上就损耗 65%"。
+		staticRated := itemDefF32(def, gearAttrDragMax) * row.Workmanship
+		life := clampUnit(cur / oldDrag)
+		if staticRated > 0 && math.Abs(cur-staticRated) <= 1e-3 {
+			life = 1
+		}
+		want := newDrag * row.Workmanship * life
+		if row.Workmanship <= 0 {
+			want = newDrag * life
+		}
+		childDur := reelChildDurability(child)
+		if math.Abs(want-cur) < 1e-6 && math.Abs(childDur-life) < 1e-6 {
+			continue
+		}
+		if !setWireFloat(child.Fields, child.Class, idx, want) {
+			continue
+		}
+		_ = setReelChildDurability(child, life)
+		bumpCreatedTicks(fields, row.WireClass)
+		fj, jerr := FieldsToJSON(fields)
+		if jerr != nil {
+			continue
+		}
+		row.FieldsJSON = fj
+		durability := row.Durability
+		if body, bok := s.reelBodyDurabilityInFields(ctx, row, fields); bok {
+			durability = body
+			row.Durability = body
+		}
+		if uerr := s.DB.UpdateItemFields(ctx, row.GUID, fj, row.Qty, durability, row.Workmanship, row.RigGUID); uerr != nil {
+			return changed, uerr
+		}
+		s.pushItemUpdate(row.UID, row)
+		changed++
+	}
+	return changed, nil
+}
+
+// reelWasherRatingSyncKey 标记「额定刹车改动后的存量轮同步」只跑一次。
+// 这是给已经改过 199、但当时还没有自动同步逻辑的旧存档兜底；以后改值走
+// resync_reel_washers 管理指令，不再依赖这个迁移。
+const reelWasherRatingSyncKey = "migration:reel_washer_rating_sync:v1"
+
+// migrateStaleWasherDragForce 修复已经发生的「配件额定改了、轮内当前值没跟上」。
+// 只处理当前值仍然等于出厂额定、且轮内摩擦片自己显示满耐久的轮——这正是
+// 后台改配件前的状态；真磨损过的轮当前值不会等于出厂额定，不能碰。
+func (s *Server) migrateStaleWasherDragForce(ctx context.Context) (int, error) {
+	if s == nil || s.DB == nil {
+		return 0, nil
+	}
+	// 旧实现的"只跑一次"标记保留在库里，但不再据此跳过：该修的要每次都修。
+	// 同一只轮修过一次之后当前值就等于生效额定，条件不再成立，天然幂等。
+	rows, err := s.DB.SQL.QueryContext(ctx, `SELECT guid FROM item WHERE wire_class=?`, "dgjinoebdop")
+	if err != nil {
+		return 0, err
+	}
+	var guids []string
+	for rows.Next() {
+		var guid string
+		if err := rows.Scan(&guid); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		guids = append(guids, guid)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	fixed := 0
+	for _, guid := range guids {
+		row, rerr := s.DB.GetItemByGUID(ctx, guid)
+		if rerr != nil || row == nil {
+			continue
+		}
+		fields, ferr := FieldsFromJSON(row.FieldsJSON)
+		if ferr != nil || len(fields) == 0 {
+			continue
+		}
+		child, def, idx, ok := s.selectedReelPart(ctx, fields, reelPartCatWasher)
+		if !ok || child == nil || def == nil || idx < 0 {
+			continue
+		}
+		cur, present, fieldIdx := frictionWasherDrag(child)
+		if !present || cur <= 0 || fieldIdx < 0 || fieldIdx >= len(child.Fields) {
+			continue
+		}
+		rated := itemDefF32(def, gearAttrDragMax) * row.Workmanship
+		if rated <= 0 || math.Abs(rated-cur) < 1e-3 {
+			continue
+		}
+		staticAttrs, serr := s.DB.StaticItemAttrs(ctx, def.ItemID)
+		if serr != nil {
+			continue
+		}
+		raw, ok := staticAttrs[gearAttrDragMax].(float64)
+		if !ok || raw <= 0 || raw > math.MaxUint32 {
+			continue
+		}
+		staticRated := float64(proto.F32FromBits(uint32(raw))) * row.Workmanship
+		if staticRated <= 0 || math.Abs(staticRated-rated) < 1e-3 {
+			continue
+		}
+		// 只认「当前值仍等于出厂额定」。耐久那一格是之前按错比例算出来的衍生值
+		// （38.55/199 写成 0.34），不能拿来当"真磨损"的证据，否则永远修不到。
+		if math.Abs(cur-staticRated) > 1e-3 {
+			continue
+		}
+		if !setWireFloat(child.Fields, child.Class, fieldIdx, rated) {
+			continue
+		}
+		_ = setReelChildDurability(child, 1)
+		bumpCreatedTicks(fields, row.WireClass)
+		fj, jerr := FieldsToJSON(fields)
+		if jerr != nil {
+			continue
+		}
+		row.FieldsJSON = fj
+		durability := row.Durability
+		if body, bok := s.reelBodyDurabilityInFields(ctx, row, fields); bok {
+			durability = body
+			row.Durability = body
+		}
+		if uerr := s.DB.UpdateItemFields(ctx, row.GUID, fj, row.Qty, durability, row.Workmanship, row.RigGUID); uerr != nil {
+			return fixed, uerr
+		}
+		fixed++
+	}
+	if err := s.DB.KVSet(ctx, reelWasherRatingSyncKey, "done"); err != nil {
+		return fixed, fmt.Errorf("写入摩擦片额定值迁移标记: %w", err)
 	}
 	return fixed, nil
 }

@@ -20,6 +20,7 @@
   "gear_assistant.menu.overload": "1  [Gear protection]",
   "gear_assistant.menu.stamina": "2  [Fish stamina reports]",
   "gear_assistant.menu.drink": "3  [Alcohol effect reports]",
+  "gear_assistant.menu.readout": "4  [Gear value table]",
   "gear_assistant.error.save": "Could not save gear settings",
   "gear_assistant.error.read": "Could not read gear settings",
   "gear_assistant.error.read_unchanged": "Could not read settings. No changes were made",

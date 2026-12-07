@@ -9,6 +9,7 @@ package gameserver
 // 注意区分：root_spec 不是摩擦片额定（base_drag，官方语义里两者独立，比值 2.2~3.6×）。
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"sync"
@@ -46,6 +47,24 @@ func loadReelStrengthTable() {
 		}
 		reelStrengthTable = doc.Reels
 	})
+}
+
+// reelRootSpecFor 先取管理端覆盖，未覆盖时沿用内置规格表。
+//
+// 轮根强度是渔轮实例 csStrength 与本体机械承力的共同来源（见 items.go 的
+// canonicalizeReelStrength 与 reelEffectiveLockedDragInFields）。覆盖必须加在这个
+// 取数入口，两个调用点才会一起吃同一个值；否则就是界面显示一个数、搏鱼按另一个数
+// 判锁轮。
+func (s *Server) reelRootSpecFor(ctx context.Context, itemID string) (float64, bool) {
+	if s != nil && s.DB != nil {
+		o, err := s.DB.GetReelSpecOverride(ctx, itemID)
+		if err != nil {
+			s.log.Warn("读取渔轮轮根覆盖失败，沿用内置规格表", "item_id", itemID, "err", err)
+		} else if o != nil && o.RootSpec != nil && *o.RootSpec > 0 {
+			return *o.RootSpec, true
+		}
+	}
+	return reelRootSpec(itemID)
 }
 
 // reelRootSpec 返回该轮子的出厂满耐久轮根规格。

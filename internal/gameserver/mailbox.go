@@ -866,6 +866,10 @@ type AdminCommand struct {
 	KVShape      int64               `json:"kv_shape,omitempty"`    // fish_tv_test：401.f4 模板 KV 形状或外层参数探测编号
 	AchID        int64               `json:"ach_id,omitempty"`      // achievement_push_test：成就 id
 	NotifyType   int64               `json:"notify_type,omitempty"` // achievement_push_test：2/9 的 306.f0 取值
+	// resync_reel_washers：摩擦片额定值改动前后的公斤数。旧值用来保留每件轮
+	// 原本的磨损比例，新值用来重建库存轮里的当前制动力。
+	OldDrag float64 `json:"old_drag,omitempty"`
+	NewDrag float64 `json:"new_drag,omitempty"`
 }
 
 // StartAdminSubscriber 轮询共享 SQLite 队列，每 2 秒处理一批管理指令。
@@ -1209,10 +1213,40 @@ func (s *Server) execAdminCmd(cmd *AdminCommand) {
 		}
 		s.log.Info("管理指令：刷新玩家档案", "uid", cmd.UID)
 	case "refresh_skills":
-		for _, sess := range s.sessionsForUID(cmd.UID) {
+		// uid=0 表示全体在线：装备自带的技能加成改动对所有玩家同时生效。
+		targets := s.sessionsForUID(cmd.UID)
+		if cmd.UID == 0 {
+			s.mu.Lock()
+			for _, sess := range s.sessions {
+				if sess != nil && !sess.Closed() {
+					targets = append(targets, sess)
+				}
+			}
+			s.mu.Unlock()
+		}
+		for _, sess := range targets {
 			sess.Push2_4SkillTree("admin refresh")
 		}
-		s.log.Info("管理指令：刷新技能面板", "uid", cmd.UID)
+		s.log.Info("管理指令：刷新技能面板", "uid", cmd.UID, "targets", len(targets))
+	case "apply_gear_override":
+		// 型号属性覆盖落到玩家手上那一件：覆盖表只改定义，存量实例按创建时的快照
+		// 重放，不刷新就会出现同一件装备新旧两个数值。
+		if _, err := s.applyGearOverride(s.dbCtx(), cmd.ItemID); err != nil {
+			s.log.Warn("管理指令：装备属性覆盖刷新失败", "item_id", cmd.ItemID, "err", err)
+		}
+	case "resync_reel_washers":
+		// 摩擦片额定刹车改了以后，存量轮里那份「当前制动力」不能继续留着旧数，
+		// 否则寿命会按 38.1/199 这类比例算成严重磨损。
+		if n, err := s.resyncReelWashers(s.dbCtx(), cmd.ItemID, cmd.OldDrag, cmd.NewDrag); err != nil {
+			s.log.Warn("管理指令：摩擦片制动力同步失败", "item_id", cmd.ItemID, "err", err)
+		} else if n > 0 {
+			s.log.Info("管理指令：摩擦片制动力已同步到库存轮", "part_id", cmd.ItemID, "reels", n)
+		}
+	case "gear_readout":
+		// 把该型号当前生效的数值打到在线玩家的聊天区。装备详情页那几行由客户端自己的
+		// 数据画，后台改动在那里看不见，所以用屏幕上的文字给出反馈。
+		n := s.pushGearReadout(s.dbCtx(), cmd.UID, cmd.ItemID)
+		s.log.Info("管理指令：装备数值已推送到聊天区", "item_id", cmd.ItemID, "targets", n)
 	default:
 		s.log.Warn("未知管理指令", "op", cmd.Op)
 	}
