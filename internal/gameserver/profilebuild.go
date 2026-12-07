@@ -103,14 +103,59 @@ func BuildStats322(_ context.Context, _ *store.DB, _ int64) *proto.Value {
 //
 //	f2 损坏的钓竿  f3 损坏的渔轮  f5 完成咖啡订购
 //	f6 已参加赛事  f7 已赢赛事
-//
-// 目前只接 f5（本次需求）；f2/f3/f6/f7 尚未接入数据源，保持 0。
-func buildStats322W(wNow, cafeOrdersCompleted int64) *proto.Value {
+func buildStats322W(wNow, cafeOrdersCompleted, brokenRods, brokenReels, competitions, wins int64) *proto.Value {
 	return wiregen.MustMakeObj("kkmhfbeldpg", map[int]*proto.Value{
 		0: proto.U32(uint32(wNow)),
+		2: proto.U32(clampU32(brokenRods)),
+		3: proto.U32(clampU32(brokenReels)),
 		4: build315(),
 		5: proto.U32(uint32(cafeOrdersCompleted)),
+		6: proto.U32(clampU32(competitions)),
+		7: proto.U32(clampU32(wins)),
 	})
+}
+
+// clampU32 把计数收敛到 uint32 取值范围，负数按 0 处理，避免超大计数回绕。
+func clampU32(v int64) uint32 {
+	if v <= 0 {
+		return 0
+	}
+	if v > 0xffffffff {
+		return 0xffffffff
+	}
+	return uint32(v)
+}
+
+// careerStatCounts 是统计页四张生涯计数卡的数据。
+type careerStatCounts struct {
+	brokenRods, brokenReels, competitions, wins int64
+}
+
+// careerStatCards 汇总统计页「损坏的钓竿 / 损坏的渔轮 / 已参加赛事 /
+// 已赢赛事」四张卡。
+//
+// 断竿断轮只读 player_counters 的 rod_breaks / reel_breaks：这两项由真正把
+// 耐久打到 0 的断竿断轮事件累加，item_damage_log 里的 reel_overload 还会记录
+// 摩擦片磨穿（每次钓鱼都可能产生），按日志计数会把磨损当成坏轮。
+// 赛事数取 competition_member，冠军数取 competition_result 里 rank=1 的名次。
+// 任何查询失败都按 0 返回，不能让一张计数卡拖垮整个档案下发。
+func (s *Server) careerStatCards(ctx context.Context, uid int64) careerStatCounts {
+	var c careerStatCounts
+	if s == nil || s.DB == nil || s.DB.SQL == nil {
+		return c
+	}
+	count := func(q string) int64 {
+		var n int64
+		if err := s.DB.SQL.QueryRowContext(ctx, q, uid).Scan(&n); err != nil || n < 0 {
+			return 0
+		}
+		return n
+	}
+	c.brokenRods = s.playerCounter(ctx, uid, "rod_breaks")
+	c.brokenReels = s.playerCounter(ctx, uid, "reel_breaks")
+	c.competitions = count(`SELECT COUNT(*) FROM competition_member WHERE uid=?`)
+	c.wins = count(`SELECT COUNT(*) FROM competition_result WHERE uid=? AND rank=1`)
+	return c
 }
 
 // profileClockBase 返回 307 档案状态块 f13.f0（以及欢乐时光 f1）共用的游戏分钟基准。
@@ -292,6 +337,12 @@ func (s *Server) BuildProfile307W(ctx context.Context, uid int64, wNow int64) (*
 		s.log.Warn("咖啡厅完成订单数读取失败，按 0 下发", "uid", uid, "err", cafeErr)
 	}
 
+	// 同页另外四张生涯计数卡：损坏的钓竿/渔轮、已参加/已赢赛事。
+	// 断竿断轮读 player_counters 的权威计数器（rod_breaks/reel_breaks），
+	// 不数 item_damage_log：那边 reel_overload 同时记录摩擦片磨穿，按日志数
+	// 会把每次磨损都算成坏轮。查询失败按 0，不影响档案下发。
+	career := s.careerStatCards(ctx, uid)
+
 	// f24(pdomjfdnghk/dlgnjgfjcaj).emegkdcimkp 是欢乐时光状态枚举（客户端
 	// RUIHappyHourWidget 的 0~4 分支）：0=未开放（显示"需要高级会员"）、
 	// 1=已就绪（无倒计时）、2=下一场时间、3=进行中（按剩余分钟倒计时）、
@@ -337,7 +388,8 @@ func (s *Server) BuildProfile307W(ctx context.Context, uid int64, wNow int64) (*
 		10: proto.U32(membershipKind),
 		11: proto.U64(membershipExp),
 		12: s.buildPose308(ctx, uid),
-		13: buildStats322W(wNow, cafeOrdersCompleted),
+		13: buildStats322W(wNow, cafeOrdersCompleted,
+			career.brokenRods, career.brokenReels, career.competitions, career.wins),
 		14: proto.U32(0),
 		15: proto.U32(profileFlags),
 		16: proto.U32(uint32(rareCatches)),

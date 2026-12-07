@@ -73,7 +73,7 @@ func hSocialUserProfile(ctx *Ctx) ([]byte, bool) {
 	//   f2 鱼统计 321（ilhlknehckb，统计页主体）、f9 卡牌册。
 	// f1/f2 发 null 时客户端解析「玩家简介 → 统计」会抛 NullReferenceException
 	// （显示「发生内部错误」），所以两档都必须给出完整对象。
-	clock322 := buildStats322W(0, 0)
+	clock322 := buildStats322W(0, 0, 0, 0, 0, 0)
 	stats321 := emptyStats321()
 	// f5 奖赏（2015 物品，容器 185）与 f6 稀有鱼分组（323，容器 132）都按被查看
 	// 玩家查询；查询失败时保持空容器（非 null），否则整窗建模失败。
@@ -109,7 +109,9 @@ func hSocialUserProfile(ctx *Ctx) ([]byte, bool) {
 		} else {
 			cafeOrders = n
 		}
-		clock322 = buildStats322W(s.profileClockBase(cctx, uid), cafeOrders)
+		career := s.careerStatCards(cctx, uid)
+		clock322 = buildStats322W(s.profileClockBase(cctx, uid), cafeOrders,
+			career.brokenRods, career.brokenReels, career.competitions, career.wins)
 		if st, err := s.buildStats321(ctx.Sess.pushCtx(), uid); err != nil {
 			ctx.Log.Warn("24/18 鱼统计构造失败，按空统计下发", "uid", uid, "err", err)
 		} else {
