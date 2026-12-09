@@ -327,6 +327,32 @@ default:
 > 这条 `default` 分支是**必须保留的兼容行为**：上游既有测试与旧客户端
 > （如 `/login.php` 直连）都不带凭据，删掉会让它们全部 401。
 
+### 6.5 凭据可以放在 query，也可以放在 POST body
+
+`handleLogin` 先用 `r.ParseForm()` 一次性合并 URL query 与 form body，之后所有
+凭据读取都走 `loginParam(r, key)`：**query 优先，body 兜底**。
+
+```go
+func loginParam(r *http.Request, key string) string {
+    if v := r.URL.Query().Get(key); v != "" {
+        return v
+    }
+    if r.Form != nil {
+        return r.Form.Get(key)
+    }
+    return ""
+}
+```
+
+**为什么必须兼容 body**：早期实现只读 `r.URL.Query()`。若客户端把
+`login`/`password` 放在 form body 里，凭据会被**静默忽略**，`hasCredentials`
+判为 false，登录直接落到上面的 `default` 分支按来源 IP 分配 UID ——
+表现就是「后台建好了账号，别人联机却登不到那个账号上」，而且**不报错**，
+最难排查。
+
+回归测试：`internal/gateway/game_login_accounts_test.go`
+（body 双账号各自绑定、body 错密码拒绝、query 优先于 body）。
+
 ---
 
 ## 7. 后台权限边界：玩家账号禁止登录后台
