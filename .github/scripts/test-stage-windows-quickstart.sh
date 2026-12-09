@@ -21,9 +21,12 @@ check_case() {
 
   grep -Fq "rf4_server_simulator test-version 快速开始" "${quickstart}"
   grep -Fq "Commit: ${COMMIT_SHA}" "${quickstart}"
-  grep -Fq "默认账号 player，默认密码 player123" "${quickstart}"
+  grep -Fq "服主在后台给你建的玩家账号" "${quickstart}"
+  grep -Fq "不要分享 config.yaml、certs" "${quickstart}"
+  grep -Fq "先复制再启动新版" "${quickstart}"
+  grep -Fq "bin\join.exe" "${quickstart}"
   grep -Fq "http://127.0.0.1:9500/admin/" "${quickstart}"
-  grep -Fq "选择 rf4_x64.exe" "${quickstart}"
+  grep -Fq "rf4_x64.exe" "${quickstart}"
   grep -Fq 'if not exist "bin\launcher.exe"' "${launcher_cmd}"
   grep -Fq 'start "" "bin\launcher.exe"' "${launcher_cmd}"
 

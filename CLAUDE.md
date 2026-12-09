@@ -20,6 +20,7 @@ Agent 入口只有这一个文件（`AGENTS.md` 只是指针，禁止复制本�
 | 钓鱼/鱼口/饵料机制 | `docs/gameplay.md` |
 | 存储、只读静态库隔离 | `docs/static_runtime_isolation.md` |
 | 部署、端口、启动 | `docs/deploy.md` |
+| 打包分发、文件落点、红线、AI 打包约束 | `docs/packaging-and-deploy.md` |
 | 客户端兼容回归项 | `docs/client-checklist.md` |
 | 术语含义 | `CONTEXT.md` |
 | 长期能力契约（高频陷阱） | `specs/capabilities/` |
