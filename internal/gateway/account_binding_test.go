@@ -165,16 +165,28 @@ func TestJoinLoginSessionKeepsBoundUserid(t *testing.T) {
 	}
 
 	// 用 123 的 token 但声称自己是 234，续登必须被拒。
-	q := url.Values{}
-	q.Set("token", out.Token)
-	q.Set("logintoken", out.Logintoken)
-	q.Set("login", "234")
-	sessResp, err := joinTestClient().Get("https://" + srv.Addr() + "/api/join-session?" + q.Encode())
+	//
+	// /api/join-session 只接受 POST 并从 form body（r.PostFormValue）取字段：
+	// 用 GET 送 query 会在方法检查处 405、用 POST 送 query 会在缺字段处 400，
+	// 两条都绕开 login.go 里 acc.Userid != tokInfo.Userid 的归属校验，
+	// 断言就成了恒真。这里必须按真实调用方式发 POST + form body。
+	sessForm := url.Values{}
+	sessForm.Set("token", out.Token)
+	sessForm.Set("logintoken", out.Logintoken)
+	sessForm.Set("login", "234")
+	sessResp, err := joinTestClient().PostForm("https://"+srv.Addr()+joinSessionEndpoint, sessForm)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sessResp.Body.Close()
-	if sessResp.StatusCode == http.StatusOK {
-		t.Fatal("123 的 token 冒充 234 续登不应成功")
+	if sessResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("123 的 token 冒充 234 续登应 401，实得 %d", sessResp.StatusCode)
+	}
+	var errBody map[string]string
+	if err := json.NewDecoder(sessResp.Body).Decode(&errBody); err != nil {
+		t.Fatalf("解析续登错误响应失败: %v", err)
+	}
+	if errBody["error"] != "session revoked" {
+		t.Fatalf("续登拒绝原因应为 session revoked，实得 %q", errBody["error"])
 	}
 }

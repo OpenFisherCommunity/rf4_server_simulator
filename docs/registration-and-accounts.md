@@ -330,19 +330,8 @@ default:
 ### 6.5 凭据可以放在 query，也可以放在 POST body
 
 `handleLogin` 先用 `r.ParseForm()` 一次性合并 URL query 与 form body，之后所有
-凭据读取都走 `loginParam(r, key)`：**query 优先，body 兜底**。
-
-```go
-func loginParam(r *http.Request, key string) string {
-    if v := r.URL.Query().Get(key); v != "" {
-        return v
-    }
-    if r.Form != nil {
-        return r.Form.Get(key)
-    }
-    return ""
-}
-```
+凭据读取都走 `loginParam(r, key)`：**query 优先，body 兜底**（同一 key 上
+query 非空才算「已指定」）。
 
 **为什么必须兼容 body**：早期实现只读 `r.URL.Query()`。若客户端把
 `login`/`password` 放在 form body 里，凭据会被**静默忽略**，`hasCredentials`
@@ -350,8 +339,21 @@ func loginParam(r *http.Request, key string) string {
 表现就是「后台建好了账号，别人联机却登不到那个账号上」，而且**不报错**，
 最难排查。
 
-回归测试：`internal/gateway/game_login_accounts_test.go`
-（body 双账号各自绑定、body 错密码拒绝、query 优先于 body）。
+两个必须守住的边界（改动时别退回去）：
+
+- **不能只认 query**：那就是修复前的故障本身。
+- **不能把「空串 query」当成已指定**：有的封装会先拼 `?login=&password=`，
+  再把真实凭据放进 body；把空值算作「query 优先」会让凭据再次被丢弃、
+  重新落回按 IP 分号。判定口径是「非空」。
+
+解析失败的两种情形会打 warn，不再静默退化：body 超限/畸形
+（`ParseForm` 返回错误），以及请求带 body 但解析不出任何表单字段
+（多为 `Content-Type` 不是 `application/x-www-form-urlencoded`）。
+因此 body 传凭据依赖 form-urlencoded；其他编码不会被识别。
+
+回归测试见 `internal/gateway/game_login_accounts_test.go` 与
+`internal/gateway/login_body_parse_test.go`（body/query 两种传法、错密码拒绝、
+query 优先、空 query 回退 body、超限与非 form 编码留痕）。
 
 ---
 

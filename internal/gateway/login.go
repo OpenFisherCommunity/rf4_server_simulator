@@ -731,7 +731,23 @@ func (s *LoginServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// ParseForm 会先读 body 再合并 query；body 读失败不影响 query 可用性。
 	// 限制读取大小，避免畸形请求无上限占用内存。
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginFormBody)
-	_ = r.ParseForm()
+	parseErr := r.ParseForm()
+	switch {
+	case parseErr != nil:
+		// body 读失败（超限、畸形）时 query 仍可用，但必须留痕：
+		// 否则「凭据在 body 里却没解析到」会静默落回按来源 IP 分配 UID，
+		// 表现就是登错号且不报错，与修复前的症状无法区分。
+		s.log.Warn("登录表单解析失败，本次仅使用 URL query 中的凭据",
+			"remote", r.RemoteAddr, "path", r.URL.Path,
+			"content_type", r.Header.Get("Content-Type"), "err", parseErr)
+	case r.ContentLength > 0 && len(r.PostForm) == 0:
+		// ParseForm 只解析 application/x-www-form-urlencoded 的 body。
+		// 有 body 却解析不出字段，多半是 Content-Type 不对（如 JSON）或字段名不同；
+		// 同样会静默退化，这里显式提示。
+		s.log.Warn("登录请求带 body 但未解析出表单字段，请确认 Content-Type 为 application/x-www-form-urlencoded",
+			"remote", r.RemoteAddr, "path", r.URL.Path,
+			"content_type", r.Header.Get("Content-Type"), "content_length", r.ContentLength)
+	}
 	_ = r.Body.Close()
 
 	var userid int64
@@ -864,7 +880,11 @@ func (s *LoginServer) hasCredentials(r *http.Request) bool {
 // 客户端可能把 login/password 放在 query（老客户端）或放在 form body（新封装）。
 // 只读 query 会让 body 里的凭据被静默忽略，登录请求落到「按来源 IP 分配 UID」
 // 的兼容分支，表现为「后台建好账号却登不到该账号上」。
-// query 优先：同名字段两处都出现时以显式 URL 参数为准。
+//
+// 「query 优先」按每个 key 独立、以非空为准，**不用 URL.Query().Has**：
+// 有些封装会先拼出 `?login=&password=` 再把真实凭据放进 body，若把空值也算
+// query 已表态，凭据会被再次丢弃、重新落回按 IP 分号——正是本 PR 要修的故障。
+// 非空才算指定，语义与「参数有没有值」一致，也更不容易退化。
 func loginParam(r *http.Request, key string) string {
 	if v := r.URL.Query().Get(key); v != "" {
 		return v
@@ -873,20 +893,6 @@ func loginParam(r *http.Request, key string) string {
 		return r.Form.Get(key)
 	}
 	return ""
-}
-
-// credentialsValid 校验客户端登录的 login/password 查询参数。
-//
-// 4.0.25034 客户端送 password 为 40 字符 SHA1 十六进制。
-// login=return2 是旧版明文 HTTP 引导探测，不带密码，只在兼容口接受。
-func (s *LoginServer) credentialsValid(r *http.Request) bool {
-	login := strings.TrimSpace(loginParam(r, "login"))
-	password := strings.TrimSpace(loginParam(r, "password"))
-
-	if login == "return2" {
-		return clientPlainHTTP(r)
-	}
-	return s.passwordCredentialsValid(r.Context(), login, password)
 }
 
 // passwordCredentialsValid 按「账号表优先、配置账号兜底」校验密码。
