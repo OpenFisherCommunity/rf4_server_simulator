@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -31,6 +32,16 @@ func (c *captureWarns) Write(p []byte) (int, error) {
 	defer c.mu.Unlock()
 	c.lines = append(c.lines, string(p))
 	return len(p), nil
+}
+
+func (c *captureWarns) all() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	joined := strings.Join(c.lines, " | ")
+	if len(joined) > 600 {
+		return joined[:600] + "..."
+	}
+	return joined
 }
 
 func (c *captureWarns) contains(sub string) bool {
@@ -233,8 +244,8 @@ func TestGameLoginQueryEscapeErrorIsLogged(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 
-	if !buf.contains("URL query 解析失败") {
-		t.Fatal("query 转义错误时必须记录 warn，且文案应指向 query")
+	if !buf.contains("参数解析失败") {
+		t.Fatal("query 转义错误时必须记录 warn")
 	}
 }
 
@@ -278,5 +289,139 @@ func TestLoginTokenBodyRejected(t *testing.T) {
 	_ = sessResp.Body.Close()
 	if strings.Contains(string(bodyRaw), `success="true"`) {
 		t.Fatalf("body 送 token 不应续登成功，响应=%.160s", string(bodyRaw))
+	}
+}
+
+// TestGameLoginIncompleteCredsIsLogged 凭据字段名在、但取不出可用凭据时
+// （只带 login / 只带 password / 两者皆空）必须留 warn：这些请求同样会落到
+// default 分支按来源 IP 分配 UID，否则又是「登进去了但不是我的号」且日志无痕。
+func TestGameLoginIncompleteCredsIsLogged(t *testing.T) {
+	cases := []struct {
+		name string
+		body url.Values
+	}{
+		{"只带 login", url.Values{"login": {"234"}}},
+		{"只带 password", url.Values{"password": {sha1Hex("pass234")}}},
+		{"两者皆空", url.Values{"login": {""}, "password": {""}}},
+		{"login 只有空白", url.Values{"login": {"   "}, "password": {sha1Hex("pass234")}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv, db := startJoinTestGateway(t)
+			if _, err := db.CreateAccount(context.Background(), store.AccountInput{
+				Username: "234", PasswordSHA1: sha1Hex("pass234"), CreatedBy: "admin",
+			}, 1001002); err != nil {
+				t.Fatal(err)
+			}
+			var buf captureWarns
+			srv.log = newTestLogger(&buf)
+
+			resp, err := joinTestClient().PostForm("https://"+srv.Addr()+"/login.php", c.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+
+			if !buf.contains("缺少完整凭据") {
+				t.Fatalf("凭据不完整时必须记录 warn；实际日志=%q", buf.all())
+			}
+		})
+	}
+}
+
+// TestGameLoginQueryEscapeErrorWithBodyIsLogged query 编码错误即使带了 body
+// 也必须告警：ParseForm 会静默丢弃出错的那一对参数，与有没有 body 无关。
+func TestGameLoginQueryEscapeErrorWithBodyIsLogged(t *testing.T) {
+	srv, db := startJoinTestGateway(t)
+	if _, err := db.CreateAccount(context.Background(), store.AccountInput{
+		Username: "234", PasswordSHA1: sha1Hex("pass234"), CreatedBy: "admin",
+	}, 1001002); err != nil {
+		t.Fatal(err)
+	}
+	var buf captureWarns
+	srv.log = newTestLogger(&buf)
+
+	body := url.Values{
+		"login":    {"234"},
+		"password": {sha1Hex("pass234")},
+	}
+	resp, err := joinTestClient().Post(
+		"https://"+srv.Addr()+"/login.php?password=%zz",
+		"application/x-www-form-urlencoded",
+		strings.NewReader(body.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	if !buf.contains("参数解析失败") {
+		t.Fatalf("带 body 时 query 解析错误也必须记录 warn；实际日志=%q", buf.all())
+	}
+}
+
+// TestGameLoginFullBodyCredentialsNotWarned 正常从 body 取到完整凭据时不应打 warn，
+// 避免日志被噪音淹没（上面的用例都是反例，这条是正向对照）。
+func TestGameLoginFullBodyCredentialsNotWarned(t *testing.T) {
+	srv, db := startJoinTestGateway(t)
+	acc, err := db.CreateAccount(context.Background(), store.AccountInput{
+		Username: "234", PasswordSHA1: sha1Hex("pass234"), CreatedBy: "admin",
+	}, 1001002)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf captureWarns
+	srv.log = newTestLogger(&buf)
+
+	resp, err := joinTestClient().PostForm("https://"+srv.Addr()+"/login.php", url.Values{
+		"login":    {"234"},
+		"password": {sha1Hex("pass234")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if !strings.Contains(string(raw), "<userid>") {
+		t.Fatalf("正常 body 登录应成功，响应=%.120s", string(raw))
+	}
+	// 必须绑到该账号自己分配的 UID，而不是按来源 IP 分号。
+	if !strings.Contains(string(raw), fmt.Sprintf("<userid>%d</userid>", acc.Userid)) {
+		t.Fatalf("正常 body 登录应绑定 UID %d，响应=%.120s", acc.Userid, string(raw))
+	}
+	if buf.contains("缺少完整凭据") || buf.contains("参数解析失败") {
+		t.Fatalf("完整凭据的请求不应打 warn；实际日志=%q", buf.all())
+	}
+}
+
+// TestGameLoginQueryOnlyCredentialsNotWarned 老客户端只用 query 传凭据时不应打 warn：
+// query 登录没有 body，任何一条「body 有问题」的告警都是噪音。
+func TestGameLoginQueryOnlyCredentialsNotWarned(t *testing.T) {
+	srv, db := startJoinTestGateway(t)
+	acc, err := db.CreateAccount(context.Background(), store.AccountInput{
+		Username: "234", PasswordSHA1: sha1Hex("pass234"), CreatedBy: "admin",
+	}, 1001002)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf captureWarns
+	srv.log = newTestLogger(&buf)
+
+	resp, err := joinTestClient().Get("https://" + srv.Addr() + "/login.php?" +
+		url.Values{"login": {"234"}, "password": {sha1Hex("pass234")}}.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if !strings.Contains(string(raw), fmt.Sprintf("<userid>%d</userid>", acc.Userid)) {
+		t.Fatalf("query 登录应绑定 UID %d，响应=%.120s", acc.Userid, string(raw))
+	}
+	if buf.contains("缺少完整凭据") || buf.contains("参数解析失败") ||
+		buf.contains("未解析出表单字段") || buf.contains("字段名不含") {
+		t.Fatalf("query-only 登录不应打任何解析类 warn；实际日志=%q", buf.all())
 	}
 }

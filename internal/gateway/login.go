@@ -839,33 +839,33 @@ func (s *LoginServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 // parseLoginForm 解析 query 与 form body，并在「凭据取不出来」时留痕。
 //
-// 不变量：请求带了 body，却最终没能从 body 里取出任何凭据字段（login/password/token）
-// 时，必须有一条 warn。否则该请求会静默走 default 分支、按来源 IP 分配 UID ——
-// 用户看到的是「登进去了，但不是我的号」，日志里却没有任何痕迹。
+// 不变量：一个请求如果**参与了凭据判断**却没能得出可用凭据，且最终会走 default
+// 分支按来源 IP 分配 UID，就必须有一条 warn —— 否则用户看到的是「登进去了，
+// 但不是我的号」，日志里却没有任何痕迹。
 //
 // 覆盖的形态（都是静默退化）：
-//   - ContentLength 不可信（chunked 为 -1），要靠 TransferEncoding 判断有 body；
+//   - ContentLength 不可信（chunked 为 -1），靠 TransferEncoding 判断有 body；
 //   - Content-Type 不是 form-urlencoded（如 JSON），PostForm 为空；
 //   - 是 form-urlencoded 但字段名不对（如 user/pass），PostForm 非空但无凭据字段；
-//   - URL query 编码错误（%zz），ParseForm 失败并丢弃该参数。
-//
-// 正常从 body 取到凭据的请求**不打 warn**，避免把日志变成噪音。
+//   - 凭据字段名在，但取不出**可用**凭据（只带 login、只带 password、或两者皆空）；
+//   - URL query 编码错误（%zz）：无论有没有 body 都单独告警，
+//     因为 ParseForm 会静默丢弃出错的那一对参数。
 func (s *LoginServer) parseLoginForm(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
 	parseErr := r.ParseForm()
 
+	// query 解析错误与 body 无关：带 body 的请求同样会丢参数，必须独立告警。
+	if parseErr != nil {
+		s.log.Warn("登录请求的参数解析失败，出错的参数已被丢弃",
+			"remote", r.RemoteAddr, "path", r.URL.Path,
+			"content_type", r.Header.Get("Content-Type"), "err", parseErr)
+	}
+
 	hasBody := r.ContentLength != 0 || len(r.TransferEncoding) > 0
 	if !hasBody {
-		if parseErr != nil {
-			// 无 body，错误只可能来自 URL query 的转义；ParseForm 会丢弃出错的键，
-			// 那一对凭据等于没传。文案必须指向 query，避免把排查引向 body。
-			s.log.Warn("登录 URL query 解析失败，出错的参数已被丢弃",
-				"remote", r.RemoteAddr, "path", r.URL.Path, "err", parseErr)
-		}
 		return
 	}
 
-	bodyHasCreds := hasCredentialField(r.PostForm)
 	switch {
 	case len(r.PostForm) == 0:
 		s.log.Warn("登录请求带 body 但未解析出表单字段，凭据不会被采用",
@@ -874,25 +874,37 @@ func (s *LoginServer) parseLoginForm(w http.ResponseWriter, r *http.Request) {
 			"content_length", r.ContentLength,
 			"transfer_encoding", r.TransferEncoding,
 			"parse_err", parseErr)
-	case !bodyHasCreds:
-		s.log.Warn("登录 body 的表单字段名不含 login/password/token，凭据不会被采用",
+	case !hasCredentialField(r.PostForm):
+		s.log.Warn("登录 body 的表单字段名不含 login/password，凭据不会被采用",
+			"remote", r.RemoteAddr, "path", r.URL.Path,
+			"content_type", r.Header.Get("Content-Type"),
+			"post_form_keys", formKeys(r.PostForm))
+	case !hasUsableCredentials(r):
+		// 字段名在但值不全：只带 login、只带 password、或都为空。
+		// 这些请求同样会落到 default 按 IP 分号，必须留痕。
+		s.log.Warn("登录 body 缺少完整凭据（login 与 password 都要有值），将按来源地址分配",
 			"remote", r.RemoteAddr, "path", r.URL.Path,
 			"content_type", r.Header.Get("Content-Type"),
 			"post_form_keys", formKeys(r.PostForm))
 	}
 }
 
-// hasCredentialField 判断表单里是否出现任一凭据字段名。
+// hasCredentialField 判断表单里是否出现任一账号密码字段名。
+//
+// 不含 token：免密续登只接受 URL query 的 token，body 里的 token 不参与判断，
+// 否则会给这条「不从 body 取 token」的边界留下误导性日志。
 func hasCredentialField(form url.Values) bool {
 	if len(form) == 0 {
 		return false
 	}
-	for _, key := range []string{"login", "password", "token"} {
-		if form.Has(key) {
-			return true
-		}
-	}
-	return false
+	return form.Has("login") || form.Has("password")
+}
+
+// hasUsableCredentials 判断这次请求是否真能取出账号密码（query 或 body 均可）。
+func hasUsableCredentials(r *http.Request) bool {
+	login := loginParam(r, "login")
+	password := loginParam(r, "password")
+	return login != "" && login != "return2" && password != ""
 }
 
 // formKeys 只返回表单字段名，用于日志定位「字段名不对」，不泄漏取值。
