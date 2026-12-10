@@ -8,8 +8,8 @@
 
 - [部署指南](deploy.md)：构建、配置、初始化、启动、客户端接入与安全约束。
 - [打包与 OFCL 嵌入](release.md)：区分玩家完整包与源码开发包，说明 Release/Preview 自动拉取 OFCL、完整 zip 布局和发布 secret。
-
-- [打包与部署规范](packaging-and-deploy.md)：文件落点、打包红线、登录凭据禁止随包分发、AI 打包约束与自检清单。- [Docker Compose 部署](../docker/README.md)：多服务容器、本地与局域网接入、存档和更新。
+- [打包与部署规范](packaging-and-deploy.md)：完整包文件落点、发布必需生成物、红线与 AI 打包约束、出包自检清单。
+- [Docker Compose 部署](../docker/README.md)：多服务容器、本地与局域网接入、存档和更新。
 - [Docker 单容器部署](../DOCKER.md)：单镜像构建、必需配置与数据卷。
 - [客户端兼容性检查清单](client-checklist.md)：登录、会话、玩家状态、钓鱼、物品与经济等回归项。
 - [管理控制台](admin-console.md)：launcher 内嵌 Control Deck 的功能与 API。
