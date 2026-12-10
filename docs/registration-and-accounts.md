@@ -329,31 +329,30 @@ default:
 
 ### 6.5 凭据可以放在 query，也可以放在 POST body
 
-`handleLogin` 先用 `r.ParseForm()` 一次性合并 URL query 与 form body，之后所有
-凭据读取都走 `loginParam(r, key)`：**query 优先，body 兜底**（同一 key 上
-query 非空才算「已指定」）。
+`handleLogin` 用 `r.ParseForm()` 一次性合并 URL query 与 form body，凭据读取统一走
+`loginParam(r, key)`：**query 优先、body 兜底**，同一 key 上「去掉首尾空白后非空」
+才算已指定。
 
-**为什么必须兼容 body**：早期实现只读 `r.URL.Query()`。若客户端把
-`login`/`password` 放在 form body 里，凭据会被**静默忽略**，`hasCredentials`
-判为 false，登录直接落到上面的 `default` 分支按来源 IP 分配 UID ——
-表现就是「后台建好了账号，别人联机却登不到那个账号上」，而且**不报错**，
-最难排查。
+凭据可以只在 body 里，因此不能只读 `r.URL.Query()`：那样 body 里的
+`login`/`password` 会被忽略，`hasCredentials` 判为 false，登录落到 `default`
+分支按来源 IP 分配 UID —— 现象是「后台建好了账号，别人联机却登不到那个账号上」，
+而且不报错。要同时满足下面几条，缺一条就会重现该故障：
 
-两个必须守住的边界（改动时别退回去）：
+- **不能只认 query**；
+- **不能把空串或纯空白 query 当作已指定**：有的封装会先拼 `?login=`，再把真实
+  凭据放进 body；把空值算作「query 优先」会让凭据被丢弃、退回按 IP 分号。
+- **不能扩到 token**：免密续登的 token 只从 URL query 读，属于既有客户端契约；
+  改它等于扩大鉴权接受面，需要单独评估。
 
-- **不能只认 query**：那就是修复前的故障本身。
-- **不能把「空串 query」当成已指定**：有的封装会先拼 `?login=&password=`，
-  再把真实凭据放进 body；把空值算作「query 优先」会让凭据再次被丢弃、
-  重新落回按 IP 分号。判定口径是「非空」。
+请求带 body 却取不出凭据时（`Content-Type` 不是
+`application/x-www-form-urlencoded`、字段名不是 `login`/`password`、body 超限、
+chunked 无法解析），服务端会记一条 warn 说明原因，不再静默退化。
+URL query 自身编码错误（如 `%zz`）会单独告警，指出错误来自 query 而非 body。
 
-解析失败的两种情形会打 warn，不再静默退化：body 超限/畸形
-（`ParseForm` 返回错误），以及请求带 body 但解析不出任何表单字段
-（多为 `Content-Type` 不是 `application/x-www-form-urlencoded`）。
-因此 body 传凭据依赖 form-urlencoded；其他编码不会被识别。
-
-回归测试见 `internal/gateway/game_login_accounts_test.go` 与
-`internal/gateway/login_body_parse_test.go`（body/query 两种传法、错密码拒绝、
-query 优先、空 query 回退 body、超限与非 form 编码留痕）。
+回归测试见 `internal/gateway/game_login_accounts_test.go`（body/query 两种传法、
+错密码拒绝、query 优先、空 query 回退 body）与
+`internal/gateway/login_body_parse_test.go`（空白 query、chunked、字段名不符、
+query 转义错误、token 不接受 body）。
 
 ---
 

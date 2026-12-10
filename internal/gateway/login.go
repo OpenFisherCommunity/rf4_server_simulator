@@ -19,8 +19,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -100,12 +102,9 @@ const (
 	joinLoginEndpoint = "/api/join-login"
 	// joinSessionEndpoint 启动器校验缓存会话是否仍有效的接口。
 	joinSessionEndpoint = "/api/join-session"
-	// maxJoinLoginBody 登录表单体积上限。
-	maxJoinLoginBody = 8 << 10
-
-	// maxLoginFormBody 是游戏端 /login.php 表单体上限：账号密码登录可能由
-	// 客户端放在 POST body 里，解析前需要限制读取大小。
-	maxLoginFormBody = 8 << 10
+	// maxLoginBody 是登录类请求（/api/join-login、/api/join-session、/login.php）
+	// 的表单体上限，统一 8 KiB。
+	maxLoginBody = 8 << 10
 )
 
 // joinLoginResponse 是 /api/join-login 的成功响应：账号信息 + 拍平后的配置字段。
@@ -480,7 +479,7 @@ func (s *LoginServer) handleJoinSession(w http.ResponseWriter, r *http.Request) 
 		writeJoinLoginError(w, http.StatusServiceUnavailable, "token store unavailable")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxJoinLoginBody)
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
 	if err := r.ParseForm(); err != nil {
 		writeJoinLoginError(w, http.StatusBadRequest, "invalid session form")
 		return
@@ -543,7 +542,7 @@ func (s *LoginServer) handleJoinLogin(w http.ResponseWriter, r *http.Request) {
 		writeJoinLoginError(w, http.StatusServiceUnavailable, "token store unavailable")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxJoinLoginBody)
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
 	if err := r.ParseForm(); err != nil {
 		writeJoinLoginError(w, http.StatusBadRequest, "invalid form data")
 		return
@@ -728,26 +727,8 @@ func (s *LoginServer) PortalAddr() string {
 func (s *LoginServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	loginRequests.Inc()
 	// 客户端可能把 login/password 放在 URL query，也可能放在 POST form body。
-	// ParseForm 会先读 body 再合并 query；body 读失败不影响 query 可用性。
-	// 限制读取大小，避免畸形请求无上限占用内存。
-	r.Body = http.MaxBytesReader(w, r.Body, maxLoginFormBody)
-	parseErr := r.ParseForm()
-	switch {
-	case parseErr != nil:
-		// body 读失败（超限、畸形）时 query 仍可用，但必须留痕：
-		// 否则「凭据在 body 里却没解析到」会静默落回按来源 IP 分配 UID，
-		// 表现就是登错号且不报错，与修复前的症状无法区分。
-		s.log.Warn("登录表单解析失败，本次仅使用 URL query 中的凭据",
-			"remote", r.RemoteAddr, "path", r.URL.Path,
-			"content_type", r.Header.Get("Content-Type"), "err", parseErr)
-	case r.ContentLength > 0 && len(r.PostForm) == 0:
-		// ParseForm 只解析 application/x-www-form-urlencoded 的 body。
-		// 有 body 却解析不出字段，多半是 Content-Type 不对（如 JSON）或字段名不同；
-		// 同样会静默退化，这里显式提示。
-		s.log.Warn("登录请求带 body 但未解析出表单字段，请确认 Content-Type 为 application/x-www-form-urlencoded",
-			"remote", r.RemoteAddr, "path", r.URL.Path,
-			"content_type", r.Header.Get("Content-Type"), "content_length", r.ContentLength)
-	}
+	// ParseForm 一次读出 body 并合并 query；解析前限制体积，避免畸形请求无上限占用内存。
+	s.parseLoginForm(w, r)
 	_ = r.Body.Close()
 
 	var userid int64
@@ -856,6 +837,77 @@ func (s *LoginServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"userid", userid, "region", s.cfg.Region, "realtime", advHost)
 }
 
+// parseLoginForm 解析 query 与 form body，并在「凭据取不出来」时留痕。
+//
+// 不变量：请求带了 body，却最终没能从 body 里取出任何凭据字段（login/password/token）
+// 时，必须有一条 warn。否则该请求会静默走 default 分支、按来源 IP 分配 UID ——
+// 用户看到的是「登进去了，但不是我的号」，日志里却没有任何痕迹。
+//
+// 覆盖的形态（都是静默退化）：
+//   - ContentLength 不可信（chunked 为 -1），要靠 TransferEncoding 判断有 body；
+//   - Content-Type 不是 form-urlencoded（如 JSON），PostForm 为空；
+//   - 是 form-urlencoded 但字段名不对（如 user/pass），PostForm 非空但无凭据字段；
+//   - URL query 编码错误（%zz），ParseForm 失败并丢弃该参数。
+//
+// 正常从 body 取到凭据的请求**不打 warn**，避免把日志变成噪音。
+func (s *LoginServer) parseLoginForm(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
+	parseErr := r.ParseForm()
+
+	hasBody := r.ContentLength != 0 || len(r.TransferEncoding) > 0
+	if !hasBody {
+		if parseErr != nil {
+			// 无 body，错误只可能来自 URL query 的转义；ParseForm 会丢弃出错的键，
+			// 那一对凭据等于没传。文案必须指向 query，避免把排查引向 body。
+			s.log.Warn("登录 URL query 解析失败，出错的参数已被丢弃",
+				"remote", r.RemoteAddr, "path", r.URL.Path, "err", parseErr)
+		}
+		return
+	}
+
+	bodyHasCreds := hasCredentialField(r.PostForm)
+	switch {
+	case len(r.PostForm) == 0:
+		s.log.Warn("登录请求带 body 但未解析出表单字段，凭据不会被采用",
+			"remote", r.RemoteAddr, "path", r.URL.Path,
+			"content_type", r.Header.Get("Content-Type"),
+			"content_length", r.ContentLength,
+			"transfer_encoding", r.TransferEncoding,
+			"parse_err", parseErr)
+	case !bodyHasCreds:
+		s.log.Warn("登录 body 的表单字段名不含 login/password/token，凭据不会被采用",
+			"remote", r.RemoteAddr, "path", r.URL.Path,
+			"content_type", r.Header.Get("Content-Type"),
+			"post_form_keys", formKeys(r.PostForm))
+	}
+}
+
+// hasCredentialField 判断表单里是否出现任一凭据字段名。
+func hasCredentialField(form url.Values) bool {
+	if len(form) == 0 {
+		return false
+	}
+	for _, key := range []string{"login", "password", "token"} {
+		if form.Has(key) {
+			return true
+		}
+	}
+	return false
+}
+
+// formKeys 只返回表单字段名，用于日志定位「字段名不对」，不泄漏取值。
+func formKeys(form url.Values) []string {
+	if len(form) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(form))
+	for k := range form {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func (s *LoginServer) nextUserid(ctx context.Context) (int64, error) {
 	// 从共享存储获取下一个 userid；共享存储不可用时退化为进程内序号。
 	if v, err := s.store.NextUserid(ctx); err == nil {
@@ -881,16 +933,20 @@ func (s *LoginServer) hasCredentials(r *http.Request) bool {
 // 只读 query 会让 body 里的凭据被静默忽略，登录请求落到「按来源 IP 分配 UID」
 // 的兼容分支，表现为「后台建好账号却登不到该账号上」。
 //
-// 「query 优先」按每个 key 独立、以非空为准，**不用 URL.Query().Has**：
-// 有些封装会先拼出 `?login=&password=` 再把真实凭据放进 body，若把空值也算
-// query 已表态，凭据会被再次丢弃、重新落回按 IP 分号——正是本 PR 要修的故障。
-// 非空才算指定，语义与「参数有没有值」一致，也更不容易退化。
+// 「query 优先」按每个 key 独立、以 **TrimSpace 后非空**为准，不用
+// URL.Query().Has：
+//   - 有些封装会先拼出 `?login=&password=` 再把真实凭据放进 body，把空值算作
+//     「query 已表态」会让凭据被丢弃、重新落回按 IP 分号；
+//   - 但纯空白（`?login=%20`）同样没有意义，若不跳过，body 里的真实凭据就永远
+//     读不到，结果是 200 + 别人的号且零日志。
+//
+// 因此判定口径是「去掉首尾空白后还有内容」，空串与纯空白都视为未指定。
 func loginParam(r *http.Request, key string) string {
-	if v := r.URL.Query().Get(key); v != "" {
+	if v := strings.TrimSpace(r.URL.Query().Get(key)); v != "" {
 		return v
 	}
 	if r.Form != nil {
-		return r.Form.Get(key)
+		return strings.TrimSpace(r.Form.Get(key))
 	}
 	return ""
 }
@@ -976,8 +1032,12 @@ func (s *LoginServer) lookupAccount(ctx context.Context, username string) (store
 }
 
 // tokenLoginInfo 用网关 token 存储校验免密续登 token。
+//
+// 免密续登的 token **只从 URL query 读**：这是既有的客户端契约，本改动不改它。
+// 把 token 也扩成接受 body 会扩大鉴权接受面（多一个凭据来源），
+// 属于需要单独 spec 与测试的行为变更，不在「登录凭据解析」的范围内。
 func (s *LoginServer) tokenLoginInfo(r *http.Request) (TokenInfo, bool) {
-	token := strings.TrimSpace(loginParam(r, "token"))
+	token := strings.TrimSpace(r.URL.Query().Get("token"))
 	if token == "" {
 		return TokenInfo{}, false
 	}
