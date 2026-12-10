@@ -344,23 +344,33 @@ default:
 - **不能扩到 token**：免密续登的 token 只从 URL query 读，属于既有客户端契约；
   改它等于扩大鉴权接受面，需要单独评估。
 
-请求带 body 却取不出**可用**凭据时，服务端会记一条 warn 说明原因，不再静默退化。
+**不变量**：只要请求里出现过凭据字段（`login`/`password`，query 或 body 都算），
+却取不出**可用**凭据（两者 TrimSpace 后都要有值），就一定会落到 `default` 按来源
+地址分配 UID —— 这时必须记一条 warn，否则就是「登进去了，但不是我的号」且日志无痕。
+
 覆盖的形态：
 
 - `Content-Type` 不是 `application/x-www-form-urlencoded`（如 JSON）；
 - 字段名不是 `login`/`password`（如 `user`/`pass`）；
-- 字段名在、但值不全：只带 `login`、只带 `password`、或两者皆空/只有空白；
+- 字段名在、但值不全：只带 `login`、只带 `password`、两者皆空或只有空白；
+  这条对 **query 与 body 一视同仁**（`?login=234` 这种没有 body 的同样告警）；
 - body 超限、chunked 无法解析。
 
-URL query 自身编码错误（如 `%zz`）**不论有没有 body** 都会单独告警：`ParseForm`
-会静默丢弃出错的那一对参数，带 body 的请求同样会丢。
+完全不带任何凭据字段的老请求（纯设备身份、按来源地址分配）保持静默——那是既有的
+兼容路径，不是退化。
+
+解析错误的**来源分开报**：URL query 的转义错误（如 `%zz`）记
+「登录 URL query 解析失败」，body 侧错误（如 `request body too large`）记
+「登录请求的参数解析失败」。两类错误排查方向不同，日志里能直接区分；
+query 错误不论有没有 body 都会报，因为 `ParseForm` 会静默丢弃出错的那一对参数。
 
 token 不在上述判断内：免密续登只接受 URL query 的 token，body 里的 token 不参与。
 
 回归测试见 `internal/gateway/game_login_accounts_test.go`（body/query 两种传法、
 错密码拒绝、query 优先、空 query 回退 body）与
 `internal/gateway/login_body_parse_test.go`（空白 query、chunked、字段名不符、
-凭据不完整、query 转义错误含带 body 的情形、token 不接受 body、完整凭据不误报）。
+凭据不完整（query 与 body 两路）、query 转义错误含带 body 与不带 body、
+body 超限的来源区分、token 不接受 body、以及完整凭据/无凭据字段均不误报）。
 
 ---
 

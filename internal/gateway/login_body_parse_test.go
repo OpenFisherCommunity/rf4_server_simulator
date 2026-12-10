@@ -244,8 +244,10 @@ func TestGameLoginQueryEscapeErrorIsLogged(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 
-	if !buf.contains("参数解析失败") {
-		t.Fatal("query 转义错误时必须记录 warn")
+	// 必须钉住「来源是 query」：只断言「有 warn」的话，把文案改成指向 body
+	// 或改成无来源的通用文案，这条用例照样会过，等于没钉住它声称的边界。
+	if !buf.contains("URL query 解析失败") {
+		t.Fatalf("query 转义错误必须记录指向 query 的 warn；实际日志=%q", buf.all())
 	}
 }
 
@@ -323,7 +325,7 @@ func TestGameLoginIncompleteCredsIsLogged(t *testing.T) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 
-			if !buf.contains("缺少完整凭据") {
+			if !buf.contains("凭据不完整") {
 				t.Fatalf("凭据不完整时必须记录 warn；实际日志=%q", buf.all())
 			}
 		})
@@ -356,8 +358,8 @@ func TestGameLoginQueryEscapeErrorWithBodyIsLogged(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 
-	if !buf.contains("参数解析失败") {
-		t.Fatalf("带 body 时 query 解析错误也必须记录 warn；实际日志=%q", buf.all())
+	if !buf.contains("URL query 解析失败") {
+		t.Fatalf("带 body 时 query 解析错误也必须记录指向 query 的 warn；实际日志=%q", buf.all())
 	}
 }
 
@@ -391,7 +393,7 @@ func TestGameLoginFullBodyCredentialsNotWarned(t *testing.T) {
 	if !strings.Contains(string(raw), fmt.Sprintf("<userid>%d</userid>", acc.Userid)) {
 		t.Fatalf("正常 body 登录应绑定 UID %d，响应=%.120s", acc.Userid, string(raw))
 	}
-	if buf.contains("缺少完整凭据") || buf.contains("参数解析失败") {
+	if buf.contains("凭据不完整") || buf.contains("解析失败") {
 		t.Fatalf("完整凭据的请求不应打 warn；实际日志=%q", buf.all())
 	}
 }
@@ -420,8 +422,100 @@ func TestGameLoginQueryOnlyCredentialsNotWarned(t *testing.T) {
 	if !strings.Contains(string(raw), fmt.Sprintf("<userid>%d</userid>", acc.Userid)) {
 		t.Fatalf("query 登录应绑定 UID %d，响应=%.120s", acc.Userid, string(raw))
 	}
-	if buf.contains("缺少完整凭据") || buf.contains("参数解析失败") ||
+	if buf.contains("凭据不完整") || buf.contains("解析失败") ||
 		buf.contains("未解析出表单字段") || buf.contains("字段名不含") {
 		t.Fatalf("query-only 登录不应打任何解析类 warn；实际日志=%q", buf.all())
+	}
+}
+
+// TestGameLoginQueryOnlyIncompleteCredsIsLogged query 里出现凭据字段但取不出
+// 可用凭据时（如只有 ?login=234、或 ?login=234&password= 空值），同样会走
+// default 按来源 IP 分配 UID，必须留 warn —— 不能因为「没有 body」就跳过判断。
+func TestGameLoginQueryOnlyIncompleteCredsIsLogged(t *testing.T) {
+	cases := []struct {
+		name  string
+		query string
+	}{
+		{"只有 login", "login=234"},
+		{"login 有 password 为空", "login=234&password="},
+		{"只有 password", "password=" + sha1Hex("pass234")},
+		{"login 只有空白", "login=%20%20"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv, db := startJoinTestGateway(t)
+			if _, err := db.CreateAccount(context.Background(), store.AccountInput{
+				Username: "234", PasswordSHA1: sha1Hex("pass234"), CreatedBy: "admin",
+			}, 1001002); err != nil {
+				t.Fatal(err)
+			}
+			var buf captureWarns
+			srv.log = newTestLogger(&buf)
+
+			resp, err := joinTestClient().Get("https://" + srv.Addr() + "/login.php?" + c.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+
+			if !buf.contains("凭据不完整") {
+				t.Fatalf("query-only 凭据不完整时必须记录 warn；实际日志=%q", buf.all())
+			}
+			if buf.contains("解析失败") {
+				t.Fatalf("query 本身合法，不应报解析失败；实际日志=%q", buf.all())
+			}
+		})
+	}
+}
+
+// TestGameLoginNoCredentialsAtAllNotWarned 完全不带任何凭据字段的老请求
+// （纯设备身份、按来源 IP 分配）是既有兼容路径，不应打 warn。
+func TestGameLoginNoCredentialsAtAllNotWarned(t *testing.T) {
+	srv, _ := startJoinTestGateway(t)
+	var buf captureWarns
+	srv.log = newTestLogger(&buf)
+
+	resp, err := joinTestClient().Get("https://" + srv.Addr() + "/login.php")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	if buf.contains("凭据不完整") {
+		t.Fatalf("不带凭据字段的兼容请求不应打 warn；实际日志=%q", buf.all())
+	}
+}
+
+// TestGameLoginBodyTooLargeErrorMessageSource body 超限的错误必须与 query 错误
+// 用不同文案：两者排查方向不同，日志里要能直接区分来源。
+func TestGameLoginBodyTooLargeErrorMessageSource(t *testing.T) {
+	srv, db := startJoinTestGateway(t)
+	if _, err := db.CreateAccount(context.Background(), store.AccountInput{
+		Username: "234", PasswordSHA1: sha1Hex("pass234"), CreatedBy: "admin",
+	}, 1001002); err != nil {
+		t.Fatal(err)
+	}
+	var buf captureWarns
+	srv.log = newTestLogger(&buf)
+
+	body := url.Values{
+		"login":    {"234"},
+		"password": {sha1Hex("pass234")},
+		"pad":      {strings.Repeat("x", 9<<10)},
+	}
+	resp, err := joinTestClient().PostForm("https://"+srv.Addr()+"/login.php", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	if !buf.contains("参数解析失败") {
+		t.Fatalf("body 超限必须记录解析失败 warn；实际日志=%q", buf.all())
+	}
+	if buf.contains("URL query 解析失败") {
+		t.Fatalf("body 超限不应被误报成 query 错误；实际日志=%q", buf.all())
 	}
 }

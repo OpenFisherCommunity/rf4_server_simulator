@@ -837,56 +837,103 @@ func (s *LoginServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"userid", userid, "region", s.cfg.Region, "realtime", advHost)
 }
 
-// parseLoginForm 解析 query 与 form body，并在「凭据取不出来」时留痕。
+// parseLoginForm 解析 query 与 form body，并在「参与了凭据判断却取不出可用凭据」时留痕。
 //
-// 不变量：一个请求如果**参与了凭据判断**却没能得出可用凭据，且最终会走 default
-// 分支按来源 IP 分配 UID，就必须有一条 warn —— 否则用户看到的是「登进去了，
-// 但不是我的号」，日志里却没有任何痕迹。
+// 不变量：只要请求里**出现过**凭据字段（login/password，query 或 body 都算），
+// 却最终没能得出可用凭据，就必然落到 default 分支按来源 IP 分配 UID ——
+// 这种情况下必须有一条 warn，否则用户看到的是「登进去了，但不是我的号」，
+// 日志里没有任何痕迹。
 //
-// 覆盖的形态（都是静默退化）：
-//   - ContentLength 不可信（chunked 为 -1），靠 TransferEncoding 判断有 body；
-//   - Content-Type 不是 form-urlencoded（如 JSON），PostForm 为空；
-//   - 是 form-urlencoded 但字段名不对（如 user/pass），PostForm 非空但无凭据字段；
-//   - 凭据字段名在，但取不出**可用**凭据（只带 login、只带 password、或两者皆空）；
-//   - URL query 编码错误（%zz）：无论有没有 body 都单独告警，
-//     因为 ParseForm 会静默丢弃出错的那一对参数。
+// 完全不带任何凭据字段的老请求（纯设备身份）保持静默：那是既有的兼容路径，
+// 不是退化，打 warn 只会把日志变成噪音。
 func (s *LoginServer) parseLoginForm(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
-	parseErr := r.ParseForm()
+	bodyErr := r.ParseForm()
 
-	// query 解析错误与 body 无关：带 body 的请求同样会丢参数，必须独立告警。
-	if parseErr != nil {
+	// query 的转义错误会被 ParseForm 静默吞掉（出错的那一对参数直接丢弃），
+	// 与有没有 body 无关，也不体现在它返回的错误里，所以要单独判一次。
+	// 两处错误来源不同、排查方向也不同，必须用不同文案分开报。
+	if queryErr := queryParseError(r); queryErr != nil {
+		s.log.Warn("登录 URL query 解析失败，出错的参数已被丢弃",
+			"remote", r.RemoteAddr, "path", r.URL.Path,
+			"raw_query", r.URL.RawQuery, "err", queryErr)
+	} else if bodyErr != nil {
 		s.log.Warn("登录请求的参数解析失败，出错的参数已被丢弃",
 			"remote", r.RemoteAddr, "path", r.URL.Path,
-			"content_type", r.Header.Get("Content-Type"), "err", parseErr)
+			"content_type", r.Header.Get("Content-Type"), "err", bodyErr)
 	}
 
 	hasBody := r.ContentLength != 0 || len(r.TransferEncoding) > 0
-	if !hasBody {
+	queryHas := queryHasCredentialField(r)
+	bodyHas := hasCredentialField(r.PostForm)
+
+	if hasBody {
+		switch {
+		case len(r.PostForm) == 0:
+			// body 一点表单都没解析出来（JSON、chunked 畸形、超限等）。
+			s.log.Warn("登录请求带 body 但未解析出表单字段，凭据不会被采用",
+				"remote", r.RemoteAddr, "path", r.URL.Path,
+				"content_type", r.Header.Get("Content-Type"),
+				"content_length", r.ContentLength,
+				"transfer_encoding", r.TransferEncoding,
+				"parse_err", bodyErr)
+			return
+		case !bodyHas && !queryHas:
+			// body 和 query 都没有凭据字段名（典型是字段名写成 user/pass）。
+			s.log.Warn("登录请求的表单字段名不含 login/password，凭据不会被采用",
+				"remote", r.RemoteAddr, "path", r.URL.Path,
+				"content_type", r.Header.Get("Content-Type"),
+				"post_form_keys", formKeys(r.PostForm),
+				"query_keys", queryKeys(r.URL.Query()))
+			return
+		}
+	} else if !queryHas {
+		// 既没 body 也没凭据字段：既有的按设备身份分配路径，保持静默。
 		return
 	}
 
-	switch {
-	case len(r.PostForm) == 0:
-		s.log.Warn("登录请求带 body 但未解析出表单字段，凭据不会被采用",
-			"remote", r.RemoteAddr, "path", r.URL.Path,
-			"content_type", r.Header.Get("Content-Type"),
-			"content_length", r.ContentLength,
-			"transfer_encoding", r.TransferEncoding,
-			"parse_err", parseErr)
-	case !hasCredentialField(r.PostForm):
-		s.log.Warn("登录 body 的表单字段名不含 login/password，凭据不会被采用",
-			"remote", r.RemoteAddr, "path", r.URL.Path,
-			"content_type", r.Header.Get("Content-Type"),
-			"post_form_keys", formKeys(r.PostForm))
-	case !hasUsableCredentials(r):
-		// 字段名在但值不全：只带 login、只带 password、或都为空。
-		// 这些请求同样会落到 default 按 IP 分号，必须留痕。
-		s.log.Warn("登录 body 缺少完整凭据（login 与 password 都要有值），将按来源地址分配",
-			"remote", r.RemoteAddr, "path", r.URL.Path,
-			"content_type", r.Header.Get("Content-Type"),
-			"post_form_keys", formKeys(r.PostForm))
+	if hasUsableCredentials(r) {
+		return
 	}
+
+	// 凭据字段出现过，但取不出可用的（只带 login、只带 password、值只有空白…）。
+	// 一定会走 default，必须留痕。
+	s.log.Warn("登录凭据不完整，未能得出可用账号，将按来源地址分配 UID",
+		"remote", r.RemoteAddr, "path", r.URL.Path,
+		"content_type", r.Header.Get("Content-Type"),
+		"content_length", r.ContentLength,
+		"post_form_keys", formKeys(r.PostForm),
+		"query_keys", queryKeys(r.URL.Query()))
+}
+
+// queryParseError 单独解析 URL query，只用于把「query 编码错误」与 body 错误分开。
+// ParseForm 内部对 query 的错误只体现在它的返回值里、且与 body 错误混在一起，
+// 两者来源不同、排查方向也不同，所以要单独判一次。
+func queryParseError(r *http.Request) error {
+	if r.URL.RawQuery == "" {
+		return nil
+	}
+	_, err := url.ParseQuery(r.URL.RawQuery)
+	return err
+}
+
+// queryHasCredentialField 判断 URL query 里是否出现过 login/password 字段。
+func queryHasCredentialField(r *http.Request) bool {
+	q := r.URL.Query()
+	return q.Has("login") || q.Has("password")
+}
+
+// queryKeys 返回 query 的字段名，用于日志定位（不输出取值）。
+func queryKeys(q url.Values) []string {
+	if len(q) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(q))
+	for k := range q {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // hasCredentialField 判断表单里是否出现任一账号密码字段名。
