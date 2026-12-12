@@ -534,7 +534,7 @@ func baitUseRule(def *store.ItemDef, cast bool) (bool, float64) {
 		return false, 0
 	}
 	if cast {
-		return def.Category == 30 || def.Category == 46, 0
+		return def.Category == 30 || def.Category == 46 || def.Category == catDip, 0
 	}
 	var attrs struct {
 		BaitType int64 `json:"fopbhlmkcpe"`
