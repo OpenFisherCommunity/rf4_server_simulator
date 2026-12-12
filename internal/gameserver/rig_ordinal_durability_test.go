@@ -234,8 +234,8 @@ func TestWearPersistsColumnFieldsAndVersion(t *testing.T) {
 	if lineAfter.Durability != lineBefore.Durability {
 		t.Fatalf("主线不应按尾磨损: %v -> %v", lineBefore.Durability, lineAfter.Durability)
 	}
-	if math.Abs(hookAfter.Durability-(hookBefore.Durability-wearPerCatch["hook"])) > 1e-9 {
-		t.Fatalf("鱼钩列耐久磨损错误: %v -> %v", hookBefore.Durability, hookAfter.Durability)
+	if hookAfter.Durability != hookBefore.Durability {
+		t.Fatalf("鱼钩按钓获不应渐进磨损: %v -> %v", hookBefore.Durability, hookAfter.Durability)
 	}
 	lineFieldsAfter, _ := FieldsFromJSON(lineAfter.FieldsJSON)
 	gotD := rigTestFieldFloat(t, lineFieldsAfter[fieldIdxByCS(lineAfter.WireClass, csDurability)])
@@ -246,7 +246,7 @@ func TestWearPersistsColumnFieldsAndVersion(t *testing.T) {
 		t.Fatalf("主线未磨损，版本戳不应变化: %d -> %d", lineVerBefore, gotVer)
 	}
 	hookFieldsAfter, _ := FieldsFromJSON(hookAfter.FieldsJSON)
-	if gotVer := u64Of(hookFieldsAfter[hookVerIdx].Num); gotVer <= hookVerBefore {
-		t.Fatalf("鱼钩磨损后版本戳应严格递增: %d -> %d", hookVerBefore, gotVer)
+	if gotVer := u64Of(hookFieldsAfter[hookVerIdx].Num); gotVer != hookVerBefore {
+		t.Fatalf("鱼钩未磨损，版本戳不应变化: %d -> %d", hookVerBefore, gotVer)
 	}
 }

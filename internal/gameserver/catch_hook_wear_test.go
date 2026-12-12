@@ -2,11 +2,10 @@ package gameserver
 
 import (
 	"context"
-	"math"
 	"testing"
 )
 
-func TestCatchSettlementWearsOnlyTheHookThatCaught(t *testing.T) {
+func TestCatchSettlementDoesNotWearHooksPerCatch(t *testing.T) {
 	srv, db := newRigTestServer(t)
 	ctx := context.Background()
 	const uid = int64(1000001)
@@ -59,8 +58,8 @@ func TestCatchSettlementWearsOnlyTheHookThatCaught(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if math.Abs(afterA.Durability-(beforeA.Durability-wearPerCatch["hook"])) > 1e-9 {
-		t.Fatalf("selected hook wear mismatch: before=%v after=%v", beforeA.Durability, afterA.Durability)
+	if afterA.Durability != beforeA.Durability {
+		t.Fatalf("hook should not wear on catch: before=%v after=%v", beforeA.Durability, afterA.Durability)
 	}
 	if afterB.Durability != beforeB.Durability {
 		t.Fatalf("unused hook changed: %v -> %v", beforeB.Durability, afterB.Durability)

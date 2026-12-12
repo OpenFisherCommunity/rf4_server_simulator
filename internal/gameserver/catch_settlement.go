@@ -43,7 +43,7 @@ type catchWear struct {
 }
 
 // prepareCatchWear 只准备字段快照；结算事务提交前不改物品或损伤历史。
-func (s *Server) prepareCatchWear(ctx context.Context, uid int64, rigGUID, hookGUID string) ([]catchWear, error) {
+func (s *Server) prepareCatchWear(ctx context.Context, uid int64, rigGUID string) ([]catchWear, error) {
 	if rigGUID == "" {
 		return nil, nil
 	}
@@ -94,10 +94,6 @@ func (s *Server) prepareCatchWear(ctx context.Context, uid int64, rigGUID, hookG
 		return nil, err
 	}
 	for _, component := range components {
-		// 每尾鱼只磨损实际中鱼的钩位。
-		if component.Slot == catHook && hookGUID != "" && component.GUID != hookGUID {
-			continue
-		}
 		key, ok := persistedSlotWearKey[component.Slot]
 		if !ok {
 			key = "default"
@@ -171,7 +167,7 @@ func (s *Server) settleCatchOnceWithQualification(ctx context.Context, uid int64
 	if err != nil {
 		return nil, err
 	}
-	wear, err := s.prepareCatchWear(ctx, uid, gear, f.HookGUID)
+	wear, err := s.prepareCatchWear(ctx, uid, gear)
 	if err != nil {
 		return nil, err
 	}

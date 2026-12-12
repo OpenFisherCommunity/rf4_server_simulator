@@ -165,8 +165,8 @@ func TestRigWearKeyFollowsAssemblyCategory(t *testing.T) {
 	if wearPerCatch[wearKey(catLine)] != 0 {
 		t.Fatal("主线不应按尾磨损")
 	}
-	if wearPerCatch[wearKey(catHook)] <= wearPerCatch[wearKey(catLure)] {
-		t.Fatal("鱼钩应比拟饵磨得快")
+	if wearPerCatch[wearKey(catHook)] != 0 {
+		t.Fatal("鱼钩不应按钓获渐进磨损")
 	}
 	if wearPerCatch[wearKey(catBait)] != 0 {
 		t.Fatal("鱼饵是消耗品，不应按耐久磨损")
