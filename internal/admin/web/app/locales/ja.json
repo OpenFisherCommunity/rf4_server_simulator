@@ -2306,5 +2306,9 @@
  "admin.cafe.no_builtin": "内蔵価格なし",
  "admin.cafe.no_builtin_hint": "この水域には内蔵価格テンプレートがありません。10 枠すべてを入力して保存してください。",
  "admin.cafe.unchanged": "変更はありません。",
- "admin.api.cafe_refresh_no_orders": "水域 {v0} に注文テンプレートがありません。先に設定を保存してください。"
+ "admin.api.cafe_refresh_no_orders": "水域 {v0} に注文テンプレートがありません。先に設定を保存してください。" ,
+ "admin.players.item_quantity": "数量を変更",
+ "admin.players.item_quantity_prompt": "新しい数量を入力してください（正の整数）",
+ "admin.players.item_quantity_invalid": "数量は1から1000000000までの整数で指定してください",
+ "admin.players.item_quantity_queued": "数量変更をキューに登録しました"
 }

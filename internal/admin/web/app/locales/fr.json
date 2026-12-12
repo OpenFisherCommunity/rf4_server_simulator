@@ -2306,5 +2306,9 @@
  "admin.cafe.no_builtin": "Aucun prix intégré",
  "admin.cafe.no_builtin_hint": "Ce plan d'eau n'a pas de modèle de prix intégré. Remplissez les 10 emplacements puis enregistrez.",
  "admin.cafe.unchanged": "Aucune modification à enregistrer.",
- "admin.api.cafe_refresh_no_orders": "Le plan d'eau {v0} n'a pas de modèle de commande ; enregistrez d'abord une configuration."
+ "admin.api.cafe_refresh_no_orders": "Le plan d'eau {v0} n'a pas de modèle de commande ; enregistrez d'abord une configuration." ,
+ "admin.players.item_quantity": "Modifier la quantité",
+ "admin.players.item_quantity_prompt": "Saisissez la nouvelle quantité (entier positif)",
+ "admin.players.item_quantity_invalid": "La quantité doit être un entier entre 1 et 1000000000",
+ "admin.players.item_quantity_queued": "Modification de la quantité mise en file"
 }

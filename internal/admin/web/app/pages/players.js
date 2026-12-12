@@ -354,7 +354,14 @@ function items(p, reload) {
       h('td', { text: x.container === 'equip' ? t('admin.players.t719') : x.container === 'bag' ? t('admin.players.t720') : (x.container || '') }),
       h('td', { class: 'num', text: fmt(x.qty) }),
       h('td', { class: 'num', text: x.durability === undefined || x.durability === null ? '—' : Number(x.durability) <= 1 ? (Number(x.durability) * 100).toFixed(1) + '%' : String(x.durability) }),
-      h('td', { class: 'num' }, btn(t('admin.players.delete'), async () => {
+      h('td', { class: 'num' },
+        ([14, 18, 19, 20, 26, 27, 29, 30, 42, 45, 46, 58].includes(Number(x.category)) ? btn(t('admin.players.item_quantity'), async () => {
+          const value = window.prompt(t('admin.players.item_quantity_prompt'), String(x.qty));
+          if (value === null) return;
+          const qty = Number(value.trim());
+          if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1000000000) { toast(t('admin.players.item_quantity_invalid'), 'bad'); return; }
+          try { await post('/api/players/items/quantity', { uid: p.uid, guid: x.guid, qty }); toast(t('admin.players.item_quantity_queued')); setTimeout(reload, 700); } catch (e) { toast(errText(e), 'bad'); }
+        }, 'ghost sm') : null), btn(t('admin.players.delete'), async () => {
         if (!(await confirmDialog({ title: t('admin.players.delete_item_confirm', { name: x.name || x.item_id }), desc: t('admin.players.delete_item_detail', { name: p.name, uid: p.uid, guid: x.guid, qty: x.qty }), confirm: t('admin.players.delete'), danger: true }))) return;
         try { await post('/api/players/items/delete', { uid: p.uid, guids: [x.guid] }); toast(t('admin.players.delete_4')); setTimeout(reload, 2300); } catch (e) { toast(errText(e), 'bad'); }
       }, 'ghost sm')))) : [h('tr', {}, h('td', { colspan: 5 }, empty(q ? t('admin.players.none_3') : t('admin.players.empty'))))]));

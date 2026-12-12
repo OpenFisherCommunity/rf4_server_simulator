@@ -994,6 +994,26 @@ func (s *Server) execAdminCmd(cmd *AdminCommand) {
 			s.log.Info("管理指令：发物品", "uid", cmd.UID, "item", cmd.ItemID,
 				"qty", cmd.Qty, "rows", len(rows))
 		}
+	case "set_item_qty":
+		for _, guid := range cmd.GUIDs {
+			row, err := s.DB.GetItemByGUID(ctx, guid)
+			if err != nil || row == nil || row.UID != cmd.UID {
+				s.log.Warn("管理指令：修改物品数量失败，实例不存在或归属不符", "uid", cmd.UID, "guid", guid)
+				continue
+			}
+			if !s.stackableItem(ctx, row) || cmd.Qty < 1 || cmd.Qty > 1000000000 {
+				s.log.Warn("管理指令：修改物品数量失败，数量或物品类型无效", "uid", cmd.UID, "guid", guid, "qty", cmd.Qty)
+				continue
+			}
+			s.setStackCount(ctx, row, cmd.Qty)
+			updated, err := s.DB.GetItemByGUID(ctx, guid)
+			if err != nil || updated == nil || updated.Qty != cmd.Qty {
+				s.log.Warn("管理指令：读取已修改物品失败", "uid", cmd.UID, "guid", guid, "err", err)
+				continue
+			}
+			s.pushItemUpdate(cmd.UID, updated)
+			s.log.Info("管理指令：修改物品数量", "uid", cmd.UID, "guid", guid, "qty", cmd.Qty)
+		}
 	case "delete_item":
 		deleted := make([]string, 0, len(cmd.GUIDs))
 		for _, guid := range cmd.GUIDs {

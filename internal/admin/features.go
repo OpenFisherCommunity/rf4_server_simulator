@@ -574,6 +574,26 @@ func (s *Server) handlePlayerSkillPoints(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, map[string]any{"ok": true, "available_points": avail})
 }
 
+func (s *Server) handlePlayerItemQuantity(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		UID  int64  `json:"uid"`
+		GUID string `json:"guid"`
+		Qty  int64  `json:"qty"`
+	}
+	if err := readJSON(r, &req); err != nil || req.UID == 0 || strings.TrimSpace(req.GUID) == "" || req.Qty < 1 || req.Qty > 1000000000 {
+		httpError(w, 400, apiMessage("admin.api.invalid_parameters"))
+		return
+	}
+	aw := adminWrite{admin: adminOf(r)}
+	aw.push(mustJSON(map[string]any{
+		"op": "set_item_qty", "uid": req.UID, "guids": []string{req.GUID}, "qty": req.Qty,
+	}))
+	aw.audit("item_quantity", strconv.FormatInt(req.UID, 10), fmt.Sprintf("%s=%d", req.GUID, req.Qty))
+	if !s.commitAdmin(r.Context(), w, aw) {
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "queued": true})
+}
 func (s *Server) handlePlayerItemDelete(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UID   int64    `json:"uid"`
