@@ -51,6 +51,7 @@ type Gateway struct {
 	CertFile              string  `yaml:"cert_file"`
 	KeyFile               string  `yaml:"key_file"`
 	AdvertiseHost         string  `yaml:"advertise_host"`          // 写入 <logon><host> 的地址
+	PinAdvertiseHost      bool    `yaml:"pin_advertise_host"`      // 固定使用配置地址（包括回环），供端口映射部署使用
 	AdvertisePort         int     `yaml:"advertise_port"`          // 写入 <logon><port>
 	Region                string  `yaml:"region"`                  // CN → 客户端中文界面
 	ServerName            string  `yaml:"server_name"`             // 写入 <logon><server>
@@ -299,6 +300,7 @@ func (c *Config) applyEnvOverrides() {
 	envStr("RF4_GATEWAY_LOGIN_COMPAT_ADDR", &c.Gateway.LoginCompatAddr)
 	envStr("RF4_GATEWAY_REALTIME_ADDR", &c.Gateway.RealtimeAddr)
 	envStr("RF4_GATEWAY_ADVERTISE_HOST", &c.Gateway.AdvertiseHost)
+	envBool("RF4_GATEWAY_PIN_ADVERTISE_HOST", &c.Gateway.PinAdvertiseHost)
 	envStr("RF4_GATEWAY_REGION", &c.Gateway.Region)
 	envStr("RF4_GATEWAY_CERT", &c.Gateway.CertFile)
 	envStr("RF4_GATEWAY_KEY", &c.Gateway.KeyFile)

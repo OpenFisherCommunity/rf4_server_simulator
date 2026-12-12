@@ -48,6 +48,8 @@ RUN sed -i 's/\r$//' start.sh && chmod +x start.sh && \
     mkdir -p /app/data /app/certs && chown -R rf4:rf4 /app/data /app/certs
 
 ENV RF4_GATEWAY_ADVERTISE_HOST=""
+ENV RF4_GATEWAY_PIN_ADVERTISE_HOST=true
+ENV RF4_GATEWAY_USERID_MAP_FILE=data/gateway_ip_uids.json
 ENV RF4_GATEWAY_LOGIN_ADDR=":8443"
 ENV RF4_GATEWAY_LOGIN_COMPAT_ADDR=":7515"
 ENV RF4_ADMIN_PASSWORD=""

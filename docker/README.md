@@ -18,7 +18,7 @@ Compose 先运行 `seed` 初始化 SQLite，成功后启动 `gameserver`，再�
 | `127.0.0.1:9341` | 客户端实时连接 |
 | `127.0.0.1:7515` | 旧版 CN 客户端 HTTP 登录兼容口 |
 
-端口默认只绑定宿主机的回环地址。内部隧道与观测端口由 Compose 网络承载。Linux 使用 rootless Docker 时，如遇到绑定 443 的权限限制，可通过环境变量 `RF4_HTTPS_PORT` 选择高位端口做启动验证，固定访问 443 的客户端仍需要使用 443。管理端口可通过 `RF4_ADMIN_PORT` 更改。
+端口默认只绑定宿主机的回环地址。内部隧道与观测端口由 Compose 网络承载。一键加入配置（`/.well-known/rf4-join.json`、`/api/join-login`）下发的登录端口跟随请求 Host 端口，改用 `RF4_HTTPS_PORT` 时无需再配置第二处端口。Linux 使用 rootless Docker 时，如遇到绑定 443 的权限限制，可通过环境变量 `RF4_HTTPS_PORT` 选择高位端口做启动验证，固定访问 443 的客户端仍需要使用 443。管理端口可通过 `RF4_ADMIN_PORT` 更改。
 
 局域网部署时，在本目录创建 `.env`。将 `RF4_BIND_IP` 和 `RF4_GATEWAY_ADVERTISE_HOST` 都设为宿主机的局域网 IPv4，并为 `RF4_ADMIN_PASSWORD`、`RF4_ADMIN_JWT_SECRET`、`RF4_DOCKER_TUNNEL_PSK` 分别设置随机值，再执行启动命令。管理后台通过该 IPv4 的 8080 端口访问。网关登录服务面向信任的局域网，避免在路由器上转发这些端口。
 

@@ -379,6 +379,34 @@ func (s *LoginServer) handleJoinConfig(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// joinLoginPort 推导一键加入配置里客户端应连接的登录端口。
+//
+// 只有 TLS 请求才有端口映射语义：容器内监听 8443、宿主机发布 443，此时 Host 端口
+// 才是客户端可达端口；Host 未带端口按 HTTPS 默认 443。明文兼容口不是登录入口，
+// 沿用监听端口，避免把 7515 下发成客户端登录端口。
+func joinLoginPort(r *http.Request, listenPort int) int {
+	if r == nil || r.TLS == nil {
+		return listenPort
+	}
+	if port, ok := hostPortOf(r.Host); ok {
+		return port
+	}
+	return 443
+}
+
+// hostPortOf 取 Host 头里的显式端口；没有端口或端口非法时返回 false。
+func hostPortOf(host string) (int, bool) {
+	_, portText, err := net.SplitHostPort(strings.TrimSpace(host))
+	if err != nil {
+		return 0, false
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, false
+	}
+	return port, true
+}
+
 func isLoopbackHostString(host string) bool {
 	h := strings.Trim(strings.TrimSpace(host), "[]")
 	if strings.EqualFold(h, "localhost") {
@@ -397,12 +425,12 @@ func remotePeerIP(remoteAddr string) net.IP {
 }
 
 // advertiseHostForRequest 根据来源请求自动适配返回给客户端的 realtime 地址：
-// 若配置里写了明确的非回环内网 IP 则直接使用；否则当请求来自局域网其他机器时，
+// 固定发布地址或配置了非回环内网 IP 时直接使用该地址；否则当请求来自局域网其他机器时，
 // 优先返回本次连接实际命中的本机内网网卡 IP，再退回自动检测到的首选 LAN IP，
 // 本机回环请求仍返回 127.0.0.1（或配置的回环地址）。
 func (s *LoginServer) advertiseHostForRequest(r *http.Request) string {
 	configured := strings.Trim(strings.TrimSpace(s.cfg.AdvertiseHost), "[]")
-	if configured != "" && !strings.EqualFold(configured, "auto") && !isLoopbackHostString(configured) {
+	if configured != "" && !strings.EqualFold(configured, "auto") && (s.cfg.PinAdvertiseHost || !isLoopbackHostString(configured)) {
 		return configured
 	}
 	if r != nil {
@@ -453,6 +481,9 @@ func (s *LoginServer) currentJoinConfigForRequest(r *http.Request, now time.Time
 	if err != nil {
 		return joinconfig.Config{}, err
 	}
+	// 端口映射部署（如容器把宿主机 443 发布到容器 8443）下监听端口不是客户端可达端口，
+	// 一键加入配置必须下发客户端实际连到的那一个。
+	port = joinLoginPort(r, port)
 	return joinconfig.NewConfig(host, port, s.cfg.Region, s.cfg.ServerName, s.joinConfigCert, now)
 }
 

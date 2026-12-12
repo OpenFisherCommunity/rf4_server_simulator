@@ -23,6 +23,7 @@ gateway:
   cert_file: "certs/server.crt"       # HTTPS 证书；缺失时自动生成。
   key_file: "certs/server.key"        # HTTPS 私钥；缺失时自动生成。
   advertise_host: "127.0.0.1"         # 登录应答中返回给客户端的 realtime 主机；局域网/Radmin(26.x)/Tailscale(100.64.x) 可填 "auto" 或对应虚拟网卡 IP。
+  pin_advertise_host: false           # true 时登录应答固定使用 advertise_host（含回环地址），供容器端口映射等外部地址与监听地址不一致的部署使用；原生部署保持 false 自动选址。
   advertise_port: 9341                # 登录应答中返回给客户端的 realtime 端口。
   region: "CN"                        # 客户端区域值。
   server_name: "RF4_566"              # 登录应答中返回的服务器名称。

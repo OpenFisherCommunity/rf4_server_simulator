@@ -1,5 +1,7 @@
 # 配置从 Go 默认值继承，以下是容器网络所需的覆盖。
 gateway:
+  pin_advertise_host: true  # 客户端通过宿主机的发布端口连接。
+  userid_map_file: "data/gateway_ip_uids.json"
   login_addr: ":8443"
   login_compat_addr: ":7515"
   tunnel:
