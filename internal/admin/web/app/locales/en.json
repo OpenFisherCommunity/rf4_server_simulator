@@ -2306,5 +2306,9 @@
  "admin.cafe.no_builtin": "No built-in prices",
  "admin.cafe.no_builtin_hint": "This water has no built-in price template. Fill in all 10 slots and save.",
  "admin.cafe.unchanged": "No changes to save.",
- "admin.api.cafe_refresh_no_orders": "Water {v0} has no order template; save a config first."
+ "admin.api.cafe_refresh_no_orders": "Water {v0} has no order template; save a config first." ,
+ "admin.players.item_quantity": "Set quantity",
+ "admin.players.item_quantity_prompt": "Enter the new item quantity (positive integer)",
+ "admin.players.item_quantity_invalid": "Quantity must be an integer from 1 to 1000000000",
+ "admin.players.item_quantity_queued": "Quantity update queued"
 }

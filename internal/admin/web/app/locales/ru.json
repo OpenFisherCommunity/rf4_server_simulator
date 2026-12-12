@@ -2306,5 +2306,9 @@
  "admin.cafe.no_builtin": "Нет встроенных цен",
  "admin.cafe.no_builtin_hint": "У этого водоёма нет встроенного шаблона цен. Заполните все 10 слотов и сохраните.",
  "admin.cafe.unchanged": "Изменений нет.",
- "admin.api.cafe_refresh_no_orders": "У водоёма {v0} нет шаблона заказов; сначала сохраните настройку."
+ "admin.api.cafe_refresh_no_orders": "У водоёма {v0} нет шаблона заказов; сначала сохраните настройку." ,
+ "admin.players.item_quantity": "Изменить количество",
+ "admin.players.item_quantity_prompt": "Введите новое количество предмета (целое число)",
+ "admin.players.item_quantity_invalid": "Количество должно быть целым числом от 1 до 1000000000",
+ "admin.players.item_quantity_queued": "Изменение количества поставлено в очередь"
 }

@@ -2306,5 +2306,9 @@
  "admin.cafe.no_builtin": "无内置报价",
  "admin.cafe.no_builtin_hint": "该水域没有内置报价模板，请自行填写 10 个槽位后保存。",
  "admin.cafe.unchanged": "配置没有变化，无需保存",
- "admin.api.cafe_refresh_no_orders": "水域 {v0} 没有可下单的模板，请先保存配置"
+ "admin.api.cafe_refresh_no_orders": "水域 {v0} 没有可下单的模板，请先保存配置" ,
+ "admin.players.item_quantity": "修改数量",
+ "admin.players.item_quantity_prompt": "输入新的物品数量（正整数）",
+ "admin.players.item_quantity_invalid": "数量必须是 1 到 1000000000 的整数",
+ "admin.players.item_quantity_queued": "数量修改已提交"
 }
