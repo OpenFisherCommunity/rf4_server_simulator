@@ -1958,7 +1958,7 @@ func deepInts(v *proto.Value) []int64 {
 var wearPerCatch = map[string]float64{
 	"rod":     0.0002, // 竿本体：结构件，磨损慢于线/钩
 	"line":    0.0,    // 主线/前导：官服对拍未见按尾扣耐久
-	"hook":    0.0012, // 鱼钩
+	"hook":    0.0,    // 鱼钩损耗走断钩事件，不按钓获渐进磨损
 	"bait":    0.0,    // 鱼饵是消耗品，由数量扣减而非耐久
 	"float":   0.0004, // 浮漂
 	"lure":    0.0008, // 路亚（反复抛投磨损）
