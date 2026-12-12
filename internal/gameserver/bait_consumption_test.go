@@ -209,9 +209,10 @@ func TestBaitConsumptionCastSuppliesAndForeignRig(t *testing.T) {
 	_, food := baitTestMount(t, s, rod, "worm_01", 1, 350)
 	_, pva := baitTestMount(t, s, rod, "pva_stick", 1, 0)
 	_, feed := baitTestMount(t, s, rod, "feed_lesh", 1, 0)
+	_, dip := baitTestMount(t, s, rod, "dip_op_s", 1, 58)
 	other := baitTestRod(t, s)
 	_, foreign := baitTestMount(t, s, other, "muckworm", 1, 350)
-	if _, err := s.consumeBaitEvent(context.Background(), 1000001, rod, "cast-1", []string{food, pva, feed, foreign}, true); err != nil {
+	if _, err := s.consumeBaitEvent(context.Background(), 1000001, rod, "cast-1", []string{food, pva, feed, dip, foreign}, true); err != nil {
 		t.Fatal(err)
 	}
 	_, replacement := baitTestMount(t, s, rod, "pva_stick", 1, 0)
@@ -221,7 +222,7 @@ func TestBaitConsumptionCastSuppliesAndForeignRig(t *testing.T) {
 	if row, _ := db.GetItemByGUID(t.Context(), replacement); row == nil {
 		t.Fatal("repeated water frame consumed newly loaded supply")
 	}
-	for _, guid := range []string{pva, feed} {
+	for _, guid := range []string{pva, feed, dip} {
 		if row, _ := db.GetItemByGUID(t.Context(), guid); row != nil {
 			t.Fatal("cast supply remained")
 		}
@@ -233,6 +234,60 @@ func TestBaitConsumptionCastSuppliesAndForeignRig(t *testing.T) {
 	}
 	if ids, known := s.biteBaitSnapshot(t.Context(), rod); !known || !strings.Contains(ids, food) {
 		t.Fatal("missing bite snapshot")
+	}
+}
+
+func TestDipCastConsumesLastRefill(t *testing.T) {
+	t.Parallel()
+	s, db := newRigTestServer(t)
+	ctx := t.Context()
+	rod := baitTestRod(t, s)
+	sess := newProbeSess(s)
+	sess.Userid = 1000001
+	st := &FishState{GearGuid: rod, CastTs: time.Now()}
+	source, mounted := baitTestMount(t, s, rod, "dip_op_s", 2, 450)
+	if source == mounted {
+		t.Fatal("两份小药应拆出一份挂载")
+	}
+	for _, guid := range []string{source, mounted} {
+		row, err := db.GetItemByGUID(ctx, guid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertDipQtyFields(t, row, 1)
+	}
+	cast := func() {
+		t.Helper()
+		if err := s.consumeCastBait(sess, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refill := func() string {
+		t.Helper()
+		if _, err := s.reloadBaitForCast(ctx, sess.Userid, rod); err != nil {
+			t.Fatal(err)
+		}
+		return s.storedRigComponents(ctx, rod)[rigCompKey(catDip, 0)].GUID
+	}
+	cast()
+	last := refill()
+	if last == "" || last == mounted {
+		t.Fatal("首次入水后应从背包补装最后一份小药")
+	}
+	cast() // 重复入水通知不能消耗刚补装的一份。
+	row, err := db.GetItemByGUID(ctx, last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDipQtyFields(t, row, 1)
+	st.CastTs = st.CastTs.Add(time.Second)
+	cast()
+	if refill() != "" {
+		t.Fatal("小药耗尽后钓组仍有挂载")
+	}
+	var remaining int
+	if err := db.SQL.QueryRow(`SELECT COUNT(*) FROM item WHERE uid=? AND item_id='dip_op_s'`, sess.Userid).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("小药耗尽后仍有 %d 条物品记录，err=%v", remaining, err)
 	}
 }
 
