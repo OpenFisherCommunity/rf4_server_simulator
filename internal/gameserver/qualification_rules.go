@@ -43,6 +43,7 @@ type qualificationEvent struct {
 	RodPower       string  // 竿硬度档尾缀（UL/L/ML/…，rodPowerClass）
 	Bait           string  // 钩上饵/拟饵 item_id
 	BaitCat        int64   // 饵品类（17 拟饵 / 27 天然饵）
+	MixedBait      bool
 	BaitClass      int64   // 天然饵饵类（item_def fopbhlmkcpe：2/7=昆虫，9=颗粒，13=面团）
 	BaitFlavor     int64   // item_def acclagajcdn：实为可用钩号上限（下限 kpopjffooed），不是味型；字段名沿用以兼容已存快照
 	LureType       int64   // 拟饵类型（item_def mbemakijdeh），拟饵族判定用
@@ -459,8 +460,10 @@ var qualificationRules = []qualificationRuleDef{
 	{ID: 7103, Event: qevFishLanded, Counted: qCountSingle(qRigIn(hairRigTypes...), qSpeciesIn("c_barbel"), qGradeAtLeast(3))},
 	// 阶段 3
 	{ID: 7201, Event: qevFishLanded, Counted: qCountSingle(qBaitClassIn(9, 17), qBaitSizeAtMost(10), qGradeAtLeast(3))},
-	// 7202 人造玉米=zbs 前缀（待实机核对）。
-	{ID: 7202, Event: qevFishLanded, Counted: qCountSingle(qBaitPrefix("zbs"), qWeightAtLeast(20000))},
+	// 7202 只挂人造玉米（任务 F10 指定饵类 10）。
+	{ID: 7202, Event: qevFishLanded, Counted: qCountSingle(qBaitClassIn(10), func(ev qualificationEvent) bool {
+		return !ev.MixedBait
+	}, qWeightAtLeast(20000))},
 	{ID: 7203, Event: qevFishLanded, Counted: qCountSingle(qRigIn(hairRigTypes...), qSpeciesIn("carp", "m_carp"), qGradeAtLeast(3))},
 	// 阶段 4
 	{ID: 7301, Event: qevFishLanded, Counted: qCountSingle(qRigIn(29), qGradeAtLeast(3))},
@@ -652,6 +655,7 @@ func (s *Server) qualificationEventForCatch(ctx context.Context, f *RolledFish, 
 	ev.Grade, ev.CatchGUID, ev.Rarity = f.Grade, f.FishGUID, rarity
 	ev.Bait, ev.BaitCat = bait.ID, bait.Cat
 	ev.BaitClass, ev.BaitFlavor = bait.Class, bait.Flavor
+	ev.MixedBait = bait.Mixed
 	ev.LureType = bait.LureType
 	ev.LureLenCM, ev.BaitSizeMM = bait.LenCM, bait.SizeMM
 	ev.DepthCM, ev.IsShore = f.DepthCM, !f.OnBoat
@@ -675,6 +679,7 @@ func qualificationHasGUID(fish []store.QualificationFish, guid string) bool {
 
 // qualificationBait 是从咬钩挂载快照解析出的饵信息。
 type qualificationBait struct {
+	Mixed    bool // 挂载了多种饵类
 	ID       string
 	Cat      int64
 	Class    int64
@@ -714,13 +719,16 @@ func (s *Server) qualificationMountedBait(ctx context.Context, baitGUIDs string)
 				LenCM:    itemDefF32(def, lureAttrLengthCM),
 			}
 		case 27:
+			class := itemDefInt(def, "fopbhlmkcpe")
 			if natural.ID == "" {
 				natural = qualificationBait{
 					ID: def.ItemID, Cat: 27,
-					Class:  itemDefInt(def, "fopbhlmkcpe"),
+					Class:  class,
 					Flavor: itemDefInt(def, baitAttrFlavor),
 					SizeMM: itemDefF32(def, baitAttrSizeMM),
 				}
+			} else if natural.Class != class {
+				natural.Mixed = true
 			}
 		}
 	}

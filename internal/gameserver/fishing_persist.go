@@ -182,6 +182,7 @@ func rolledFishToStore(f *RolledFish) *store.FishingFish {
 
 		QualBaitID:       f.QualBait.ID,
 		QualBaitCat:      f.QualBait.Cat,
+		QualBaitMixed:    f.QualBait.Mixed,
 		QualBaitClass:    f.QualBait.Class,
 		QualBaitFlavor:   f.QualBait.Flavor,
 		QualBaitLureType: f.QualBait.LureType,
@@ -225,6 +226,7 @@ func rolledFishFromStore(f *store.FishingFish) *RolledFish {
 		QualBait: qualificationBait{
 			ID:       f.QualBaitID,
 			Cat:      f.QualBaitCat,
+			Mixed:    f.QualBaitMixed,
 			Class:    f.QualBaitClass,
 			Flavor:   f.QualBaitFlavor,
 			LureType: f.QualBaitLureType,

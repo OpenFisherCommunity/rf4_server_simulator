@@ -791,6 +791,67 @@ func TestQualificationBranches56Filters(t *testing.T) {
 	}
 }
 
+func TestQualification7202ArtificialCorn(t *testing.T) {
+	srv, db := newDetachTestServer(t)
+	if err := db.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	sess := newProbeSess(srv)
+	ctx := &Ctx{Sess: sess, Log: logging.Discard()}
+	uid := sess.Userid
+	state := func(id int64) (int, float64) {
+		t.Helper()
+		states, err := db.QualificationStates(context.Background(), uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := states[id]
+		return len(st.Counted), st.CompletedTS
+	}
+
+	// 7202 只挂人造玉米，单尾至少 20 kg。
+	if _, err := db.SQL.Exec(`INSERT INTO item_def(numeric_id,item_id,category,attrs_json) VALUES
+		(990011,'crn_op_bcy',27,'{"fopbhlmkcpe":10}'),
+		(990012,'crn_cb_bfc',27,'{"fopbhlmkcpe":10}'),
+		(990013,'zbs_cb_fl_20',27,'{"fopbhlmkcpe":17}')`); err != nil {
+		t.Fatal(err)
+	}
+	mount := func(id int64) string {
+		t.Helper()
+		guid := qualificationCountedGUID(strconv.FormatInt(id, 10))
+		if _, err := db.SQL.Exec(`INSERT INTO item (guid, uid, item_id, numeric_id, wire_class, type_id, container, slot, qty, durability, workmanship, created_ts)
+			SELECT ?, ?, item_id, numeric_id, 'enikeammfen', 0, 'rig', numeric_id-990011, 2, 1, 1, 0 FROM item_def WHERE numeric_id=?`, guid, uid, id); err != nil {
+			t.Fatal(err)
+		}
+		return guid
+	}
+	catchWithBaits := func(guids string, weight int64) {
+		bg := context.Background()
+		f := &RolledFish{Species: "midori_g", WeightG: weight, QualBait: srv.qualificationMountedBait(bg, guids)}
+		f.FishGUID = qualificationCountedGUID(guids + strconv.FormatInt(weight, 10))
+		srv.evaluateQualifications(ctx, srv.qualificationEventForCatch(bg, f, 26))
+	}
+	cornA, cornB, zig := mount(990011), mount(990012), mount(990013)
+	catchWithBaits(zig, 20000)
+	catchWithBaits(cornA, 19999)
+	catchWithBaits(cornA+" "+zig, 20000)
+	if n, ts := state(7202); n != 0 || ts != 0 {
+		t.Fatalf("7202 非玉米、重量不足或混饵不应计数，实得 %d/%g", n, ts)
+	}
+	// 传统 POP-up 同一挂载叠两颗香蕉味人造玉米，咬钩快照只有一个物品 GUID。
+	catchWithBaits(cornA, 62836)
+	if n, ts := state(7202); n != 1 || ts == 0 {
+		t.Fatalf("7202 传统 POP-up 62.836 kg 绿鲤应完成，实得 %d/%g", n, ts)
+	}
+	if _, err := db.SQL.Exec(`DELETE FROM player_qualifications WHERE uid=? AND rule_id=7202`, uid); err != nil {
+		t.Fatal(err)
+	}
+	catchWithBaits(cornA+" "+cornB, 20000)
+	if n, ts := state(7202); n != 1 || ts == 0 {
+		t.Fatalf("7202 纯人造玉米 20 kg 应完成，实得 %d/%g", n, ts)
+	}
+}
+
 // 分支 7/8：发丝钓组、颗粒尺寸/味型、鲤鱼变种与海洋钓组/深度/稀有度。
 func TestQualificationBranches78Filters(t *testing.T) {
 	srv, db := newDetachTestServer(t)

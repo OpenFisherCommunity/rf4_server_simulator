@@ -38,6 +38,7 @@ type FishingFish struct {
 	// 咬钩快照：天然饵在 14/11 被消耗删除，重启后也不能再按 GUID 反查。
 	QualBaitID       string  `json:"qual_bait_id,omitempty"`
 	QualBaitCat      int64   `json:"qual_bait_cat,omitempty"`
+	QualBaitMixed    bool    `json:"qual_bait_mixed,omitempty"`
 	QualBaitClass    int64   `json:"qual_bait_class,omitempty"`
 	QualBaitFlavor   int64   `json:"qual_bait_flavor,omitempty"`
 	QualBaitLureType int64   `json:"qual_bait_lure_type,omitempty"`
