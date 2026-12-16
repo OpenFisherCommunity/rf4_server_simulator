@@ -33,6 +33,7 @@ func TestDormancyBudgetUsesDepthBands(t *testing.T) {
 func TestFishActivityAreaFollowsWeightAt(t *testing.T) {
 	cells := []WaterCell{
 		{GX: 0, GZ: 0, Depth: 2}, {GX: 1, GZ: 1, Depth: 4}, {GX: 2, GZ: 2, Depth: 10},
+		{GX: 3, GZ: 3, Depth: 0}, {GX: 4, GZ: 4, Depth: -1},
 	}
 	band := &FishPaint{Mode: "area", DepthBands: [][2]float64{{0, 5}}}
 	if got := FishActivityArea(band, cells); math.Abs(got-2*CellArea) > 1e-9 {
@@ -163,6 +164,32 @@ func TestAreaHotspotAreaAndUnion(t *testing.T) {
 	}
 	if got := ActiveHotspotArea(nil); got != 0 {
 		t.Fatalf("空热点并集面积应为 0: %v", got)
+	}
+}
+
+func TestAreaUnionMatchesFullGrid(t *testing.T) {
+	// 两侧热点之间有空列，中间圆与方块相交，边界恰好落在采样中心。
+	points := []FixedPoint{
+		{X: -25.5, Z: 1.5, Radius: 2},
+		{X: 0.25, Z: -0.25, Radius: 3, Shape: "lure"},
+		{X: 2.75, Z: 0.75, Radius: 3.5, Shape: "round"},
+		{X: 40, Z: -9, Radius: 1.5, Shape: "lure"},
+		{X: 15, Z: 0, Radius: 6, Dormant: true},
+	}
+	// 原始逐格扫描，活动热点包围盒为 [-27.5, 41.5] × [-10.5, 4.25]。
+	var want float64
+	for x := -27.5 + 0.25; x < 41.5; x += 0.5 {
+		for z := -10.5 + 0.25; z < 4.25; z += 0.5 {
+			for _, fp := range points {
+				if !fp.Dormant && HotspotHit(fp, x, z) {
+					want += 0.25
+					break
+				}
+			}
+		}
+	}
+	if got := ActiveHotspotArea(points); got != want {
+		t.Fatalf("混合热点并集面积 = %v，整图逐格采样 = %v", got, want)
 	}
 }
 

@@ -383,6 +383,7 @@ func TestFishQueryVerifiedMapQueries(t *testing.T) {
 		"level_019_american_pond": 289,
 	} {
 		t.Run(mapKey, func(t *testing.T) {
+			t.Parallel()
 			s, db := seedBaitWeightTest(t)
 			const uid int64 = 1000001
 			if _, err := db.EnsureProfile(t.Context(), uid); err != nil {

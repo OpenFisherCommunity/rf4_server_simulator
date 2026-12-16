@@ -146,8 +146,8 @@ func pickLeaderWireDef(lineDef *store.ItemDef, candidates []*store.ItemDef) *sto
 			break
 		}
 	}
-	lineKg := itemDefF32(lineDef, gearAttrMaxLoad)
-	lineDia := itemDefF32(lineDef, gearAttrDiameter)
+	lineKg, _ := decodeU32F32(lineAttrs[gearAttrMaxLoad])
+	lineDia, _ := decodeU32F32(lineAttrs[gearAttrDiameter])
 
 	var usable, fallback *leaderWirePick
 	for _, candidate := range candidates {
@@ -164,13 +164,13 @@ func pickLeaderWireDef(lineDef *store.ItemDef, candidates []*store.ItemDef) *sto
 				}
 			}
 		}
-		wireKg := itemDefF32(candidate, gearAttrMaxLoad)
+		wireKg, _ := decodeU32F32(attrs[gearAttrMaxLoad])
+		wireDia, _ := decodeU32F32(attrs[gearAttrDiameter])
 		pick := &leaderWirePick{
 			def:      candidate,
 			exact:    exact,
 			sameKind: candidate.Kind == lineDef.Kind,
-			distance: leaderWireDistance(lineKg, lineDia, wireKg,
-				itemDefF32(candidate, gearAttrDiameter)),
+			distance: leaderWireDistance(lineKg, lineDia, wireKg, wireDia),
 		}
 		if betterLeaderWirePick(fallback, pick) {
 			fallback = pick

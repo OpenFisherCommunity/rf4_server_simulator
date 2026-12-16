@@ -2,19 +2,11 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 )
 
 func TestSkillProficiencyCap(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "skills.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 	ctx := context.Background()
 	const uid = int64(1000001)
 
@@ -58,14 +50,7 @@ func TestSkillProficiencyCap(t *testing.T) {
 // 都必须量化，否则 SQLite REAL 累加 0.1 攒出的尾差（如 99.99999999999996）
 // 会再次流入结算，钳位后产生正残渣增量（详见 specs/changes/skill-row-quantize）。
 func TestAddSkillPointsQuantizesToDisplayGrid(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "skills.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 	ctx := context.Background()
 	const uid = int64(1000001)
 

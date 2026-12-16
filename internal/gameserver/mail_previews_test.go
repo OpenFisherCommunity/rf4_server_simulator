@@ -12,6 +12,7 @@ import (
 )
 
 func TestMailPreviewCatalog(t *testing.T) {
+	t.Parallel()
 	srv, db, _ := bundleTestEnv(t, 0)
 	// 这些锚点同时锁定资源名写法；全目录循环由下面的静态库扫描覆盖。
 	want := map[string]string{

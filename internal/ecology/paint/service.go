@@ -281,7 +281,7 @@ func normalizeHotspotDormancy(p *FishPaint, water []WaterCell, boost float64) []
 	if p == nil || !p.ZoneEnabled {
 		return nil
 	}
-	// 分母与冷格封顶共用 activityCellsInScope（复审 P4-1）：global 全图水域、
+	// 分母与冷格封顶共用 FishActivityArea（复审 P4-1）：global 全图水域、
 	// area 只看深度带；旧涂格、auto/band 兼容与 deep/DeepMinM 已随旧模型删除。
 	actArea := FishActivityArea(p, water)
 	if actArea <= 0 {

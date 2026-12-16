@@ -2,19 +2,11 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 )
 
 func TestPlayerLocationRoundTrip(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "player-location.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 	ctx := context.Background()
 	const uid int64 = 1000001
 

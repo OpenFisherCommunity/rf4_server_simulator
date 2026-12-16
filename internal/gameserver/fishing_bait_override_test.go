@@ -49,7 +49,7 @@ func TestBaitOverrideLegacyCache(t *testing.T) {
 }
 
 func TestBaitOverrideWikiName(t *testing.T) {
-	s, db := newStaticRigTestServer(t)
+	s, db := preparedRigServer(openTestDBFromTemplate(t, testDBRigStatic), "rig")
 	ctx := t.Context()
 	setBaitRuleSwitch(t, s, "1")
 	setBaitRuleTunable(t, s, "bait_exact_only", "0")
@@ -205,7 +205,7 @@ func TestBaitOverrideLocalWikiNames(t *testing.T) {
 }
 
 func TestBaitOverrideCustomWikiReset(t *testing.T) {
-	s, db := seedBaitRuleTest(t)
+	s, db := seedBaitRuleDB(t, openTestDBFromTemplate(t, testDBRigItems))
 	ctx := t.Context()
 	setBaitRuleSwitch(t, s, "1")
 	setBaitRuleTunable(t, s, "bait_exact_only", "0")

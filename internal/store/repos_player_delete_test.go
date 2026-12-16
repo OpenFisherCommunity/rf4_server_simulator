@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -421,16 +420,8 @@ func TestWritePlayerDeleteDoneAuditPerAcceptedRequest(t *testing.T) {
 // TestWritePlayerDeleteDoneAuditWaitsForConcurrentWriter 锁住完成审计的「先取写锁」：
 // 另一个连接持有写事务时，审计写入必须先等锁再读计数，而不是读快照后升级（517）。
 func TestWritePlayerDeleteDoneAuditWaitsForConcurrentWriter(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "delete-audit-concurrent.db")
-	db, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
-	other, err := Open(path)
+	db := openMigratedTestDB(t)
+	other, err := Open(db.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,16 +465,8 @@ func TestWritePlayerDeleteDoneAuditWaitsForConcurrentWriter(t *testing.T) {
 // TestDeletePlayerProfileWaitsForConcurrentWriter 锁住「先取写锁」：
 // 另一个连接持有写事务时，删除必须先等锁而不是读快照后升级（后者会 517）。
 func TestDeletePlayerProfileWaitsForConcurrentWriter(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "delete-concurrent.db")
-	db, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
-	other, err := Open(path)
+	db := openMigratedTestDB(t)
+	other, err := Open(db.Path)
 	if err != nil {
 		t.Fatal(err)
 	}

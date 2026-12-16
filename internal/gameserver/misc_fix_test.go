@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"rf4server/internal/config"
 	"rf4server/internal/logging"
 	"rf4server/internal/proto"
 	"rf4server/internal/tunnel"
@@ -774,10 +773,8 @@ func assertNoMiscPush(t *testing.T, gc *tunnel.Conn) {
 // newMiscProbe 创建带探针数据库和服务器的测试会话。
 func newMiscProbe(t *testing.T) (*Server, *Session, context.Context) {
 	t.Helper()
-	db := openItemTestDB(t)
 	ctx := context.Background()
-	srv := NewServer(config.Game{Tunnel: config.Tunnel{PSK: "misc"}}, logging.Discard(), nil)
-	srv.SetDB(db)
+	srv, _ := preparedRigServer(openRigTestDB(t), "misc")
 	if err := srv.EnsurePlayer(ctx, 1000001); err != nil {
 		t.Fatal(err)
 	}

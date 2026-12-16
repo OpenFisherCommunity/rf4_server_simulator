@@ -138,14 +138,7 @@ func TestEnsureCertForHostIncludesLANAndDomains(t *testing.T) {
 
 func TestJoinSessionEndpointRejectsRevokedAndDisabled(t *testing.T) {
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "gw.db"))
-	if err != nil {
-		t.Fatalf("open sqlite db failed: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(); err != nil {
-		t.Fatalf("migrate failed: %v", err)
-	}
+	db := openGatewayTestDB(t)
 	ctx := context.Background()
 	oldHash := "0123456789abcdef0123456789abcdef01234567"
 	acc, err := db.CreateAccount(ctx, store.AccountInput{

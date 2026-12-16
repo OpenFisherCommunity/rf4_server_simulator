@@ -2,13 +2,11 @@ package gateway_test
 
 import (
 	"net"
-	"path/filepath"
 	"testing"
 
 	"rf4server/internal/gateway"
 	"rf4server/internal/logging"
 	"rf4server/internal/proto"
-	"rf4server/internal/store"
 	"rf4server/internal/testutil"
 )
 
@@ -39,14 +37,7 @@ var forgedWildcardTokens = []string{
 // 主服也会收到隧道 OPEN。
 func TestGatewayRejectsWildcardToken(t *testing.T) {
 	stub, addr := testutil.StartStubGameServer(t, testutil.TestPSK)
-	db, err := store.Open(filepath.Join(t.TempDir(), "gw-token.db"))
-	if err != nil {
-		t.Fatalf("打开测试库失败: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(); err != nil {
-		t.Fatalf("迁移测试库失败: %v", err)
-	}
+	db := openGatewayTestDB(t)
 	gw := testutil.StartGatewayWithStore(t, addr, testutil.TestPSK, gateway.NewSQLiteStore(db, logging.Discard()))
 
 	// 先签发一条真实凭据：攻击的前提是库里已有记录可供通配命中。

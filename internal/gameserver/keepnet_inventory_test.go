@@ -99,7 +99,7 @@ func TestImportedAndNewKeepnetCountPagesAndDetailsAgree(t *testing.T) {
 }
 
 func TestImportedAndNewKeepnetReleaseSellAndRestartAgree(t *testing.T) {
-	srv, db := newEconomyTxTestServer(t)
+	srv, db := preparedRigServer(openTestDBFromTemplate(t, testDBRigItems), "econ")
 	const uid int64 = 7357
 	if _, err := db.EnsureProfile(context.Background(), uid); err != nil {
 		t.Fatal(err)

@@ -59,7 +59,12 @@ func TestFishBaitRuleParsingAndTypes(t *testing.T) {
 
 func seedBaitRuleTest(t *testing.T) (*Server, *store.DB) {
 	t.Helper()
-	s, db := rigServerWithDB(openItemTestDB(t), "detach")
+	return seedBaitRuleDB(t, openRigTestDB(t))
+}
+
+func seedBaitRuleDB(t *testing.T, db *store.DB) (*Server, *store.DB) {
+	t.Helper()
+	s, _ := preparedRigServer(db, "detach")
 	for _, q := range []string{
 		`INSERT INTO loc_alias(alias,loc) VALUES('level_900_rules','rules-test')`,
 		`INSERT INTO loc_wiki_fish(loc,fish_key,fish_zh) VALUES('rules-test','c.roach','常见拟鲤'),('rules-test','frog','青蛙')`,

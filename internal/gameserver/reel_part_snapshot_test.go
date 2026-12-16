@@ -302,7 +302,7 @@ func TestReelPartSnapshotStartup(t *testing.T) {
 	for _, drag := range []float64{2.25, 0} {
 		t.Run(fmt.Sprintf("drag_%g", drag), func(t *testing.T) {
 			t.Parallel()
-			srv, db := newStaticRigTestServer(t)
+			srv, db := preparedRigServer(openTestDBFromTemplate(t, testDBRigStatic), "rig")
 			defer db.Close()
 			ctx := t.Context()
 			reel, err := srv.CreateItem(ctx, 1000001, "spin_5354", "backpack", 1)

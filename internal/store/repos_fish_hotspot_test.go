@@ -2,21 +2,13 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"rf4server/internal/ecology/paint"
 )
 
 func TestUpdateFishActiveBoostValueKeepsRarity(t *testing.T) {
-	db, err := OpenWithStatic(filepath.Join(t.TempDir(), "hotspot-boost.db"), filepath.Join("..", "..", "server_data", "static.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openStaticTestDB(t)
 	ctx := context.Background()
 	if err := db.SetFishActiveBoost(ctx, "boost-loc", "bream", 2, 2, "csv"); err != nil {
 		t.Fatal(err)
@@ -48,14 +40,7 @@ func TestUpdateFishActiveBoostValueKeepsRarity(t *testing.T) {
 }
 
 func TestTrimHotspotsToWaterUsesFixedPoints(t *testing.T) {
-	db, err := OpenWithStatic(filepath.Join(t.TempDir(), "hotspot-trim.db"), filepath.Join("..", "..", "server_data", "static.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openStaticTestDB(t)
 	ctx := context.Background()
 	// 自身热点：一个在水内格心 (12,4)，一个水外格心 (76,76)；同科临时点也有一外一内。
 	gp := FishPaint{Loc: "trim-loc", FishKey: "globalfish", Mode: "global", Weight: 20, Color: "#fff",

@@ -7,7 +7,6 @@ package gameserver
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"rf4server/internal/config"
@@ -40,9 +39,7 @@ func rigServerWithDB(db *store.DB, psk string) (*Server, *store.DB) {
 // newStaticRigTestServer 复用只读静态资料库，适合只写玩家表的钓组/装备用例。
 func newStaticRigTestServer(t *testing.T) (*Server, *store.DB) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "rig.db")
-	seedTestDBFile(t, path, testDBRigStatic)
-	return preparedRigServer(openStaticDBAtPath(t, path), "rig")
+	return preparedRigServer(openSingleConnRigDB(t, testDBRigStatic), "rig")
 }
 
 // rigRequestTree 构造请求树，并走与 dispatch 相同的编码解码路径。

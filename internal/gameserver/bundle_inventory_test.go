@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"testing"
 
-	"rf4server/internal/config"
-	"rf4server/internal/logging"
 	"rf4server/internal/proto"
 	"rf4server/internal/store"
 )
@@ -22,10 +20,7 @@ const testBundleContentsID = "food_egg"
 
 func newBundleTestServer(t *testing.T) (*Server, *store.DB) {
 	t.Helper()
-	db := openItemTestDB(t)
-	srv := NewServer(config.Game{Tunnel: config.Tunnel{PSK: "bundle"}}, logging.Discard(), nil)
-	srv.SetDB(db)
-	return srv, db
+	return preparedRigServer(openRigTestDB(t), "bundle")
 }
 
 func legacyBundleMailSnapshot(t *testing.T, srv *Server, uid int64) store.MailItem {

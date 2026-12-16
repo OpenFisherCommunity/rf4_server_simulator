@@ -2,21 +2,13 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 )
 
 func TestFishingStateRoundTrip(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "fishing-state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 
 	castAt := time.Unix(1_790_000_000, 123_456_789)
 	fallAt := castAt.Add(1200 * time.Millisecond)
@@ -97,14 +89,7 @@ func TestFishingStateRoundTrip(t *testing.T) {
 }
 
 func TestLoadFishingStateMissing(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "fishing-state-missing.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 	got, err := db.LoadFishingState(context.Background(), 42)
 	if err != nil {
 		t.Fatal(err)

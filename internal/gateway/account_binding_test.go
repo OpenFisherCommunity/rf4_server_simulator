@@ -255,14 +255,7 @@ func TestJoinLoginSessionKeepsBoundUserid(t *testing.T) {
 func TestSharedIPUIDImportBeforeAccount(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "ip.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openGatewayTestDB(t)
 	path := filepath.Join(dir, defaultIPUIDFile)
 	const base = 1000001
 	const legacy = `{"10.0.0.1":1001001}`

@@ -4,20 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestRequestReceiptClaimCompleteAndConflict(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "receipts.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 
 	ctx := context.Background()
 	key := RequestReceiptKey{
@@ -76,14 +68,7 @@ func TestRequestReceiptClaimCompleteAndConflict(t *testing.T) {
 }
 
 func TestRequestReceiptEmptyResponseAndStaleRecovery(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "receipts-stale.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 
 	ctx := context.Background()
 	key := RequestReceiptKey{TokenHash: sha256Hex("token-b"), Main: 1, Sub: 2, CallID: 9}

@@ -22,6 +22,7 @@ import (
 // 再留出整整一个旧写者周期。这样「最后一次写入」只可能来自旧写者，
 // 有无所有权校验的差异会稳定显现，而不是靠两个写者抢时序碰运气。
 func TestOldWriterDoesNotOverwriteNewHandoff(t *testing.T) {
+	t.Parallel()
 	stub, addr := testutil.StartStubGameServer(t, testutil.TestPSK)
 	gw := testutil.StartGateway(t, addr, testutil.TestPSK)
 

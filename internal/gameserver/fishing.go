@@ -1449,24 +1449,29 @@ func (s *Server) rollFishForRig(ctx context.Context, uid int64, gearGUID, loc, b
 	c.loc, c.skill, c.uid = loc, bonus, uid
 	c.forRig = s.tunableF("fish_bait_rules_enabled", 0) == 1 || s.tunableF("fish_weather_enabled", 0) == 1 || c.happyBite > 0
 	// 只在本次判鱼内复用钓组，下一次抽样仍重新读取实际挂载。
-	c.rigType = s.rigTypeForWrite(ctx, gearGUID)
+	c.rigType = 0
 	var comps map[int64]rigComp
 	if s.DB != nil && gearGUID != "" {
-		if rod, _ := s.DB.GetItemByGUID(ctx, gearGUID); rod != nil && rod.UID != uid {
+		rod, _ := s.DB.GetItemByGUID(ctx, gearGUID)
+		if rod != nil && rod.UID != uid {
 			return nil
 		}
-		comps = s.storedRigComponents(ctx, gearGUID)
-		c.baits = s.currentBaitsForRig(ctx, comps, c.rigType)
+		var f5 *proto.Value
+		c.rigType, f5 = s.rigTypeAndObject(ctx, rod)
+		comps = rigCompsOf(f5)
 	}
 	if s.tunableF("fish_weather_enabled", 0) == 1 && s.weatherRigBroken(ctx, uid, gearGUID) {
 		return nil
 	}
-	capKg, ids, weakest := s.gearWeightCapForRig(ctx, uid, gearGUID)
 	var groups []baitedHookSet
 	if comps != nil {
 		groups = s.baitedHookSetsForRig(ctx, gearGUID, comps, c.rigType)
 	}
 	if len(groups) == 0 {
+		if comps != nil {
+			c.baits = s.currentBaitsForRig(ctx, comps, c.rigType)
+		}
+		capKg, ids, weakest := s.gearWeightCapForRig(ctx, uid, gearGUID)
 		hookPositions := hookPositionsIn(c.rigType, comps)
 		if len(c.baits) > 0 && hookPositions > 1 {
 			return nil
@@ -1487,7 +1492,8 @@ func (s *Server) rollFishForRig(ctx context.Context, uid int64, gearGUID, loc, b
 		}
 		return s.rollFishWithRules(loc, bait, capKg, bonus, c)
 	}
-	spec := s.loadGearSpecForRig(ctx, ids, gearGUID)
+	// 有实际钩位时逐钩计算上限，无需再为整竿加载一次相同的物理参数。
+	spec := s.loadGearSpecForRig(ctx, s.rigGearIDs(ctx, uid, gearGUID), gearGUID)
 	rand.Shuffle(len(groups), func(i, j int) { groups[i], groups[j] = groups[j], groups[i] })
 	for _, group := range groups {
 		selected := spec

@@ -125,6 +125,7 @@ func startKickTestEnv(t *testing.T) (*LoginServer, *RealtimeServer, *SQLiteStore
 // TestGatewayTerminalCloseSendsHermesCloseFrameAndDropsHandoff 验证主服下发 admin_kick / banned
 // 隧道 CLOSE 时，网关必须向客户端写出 5 字节 Hermes CLOSE 帧（[01 00 00 00 02]）、正常半关闭并清理 handoff。
 func TestGatewayTerminalCloseSendsHermesCloseFrameAndDropsHandoff(t *testing.T) {
+	t.Parallel()
 	args, err := proto.EncodeValue(proto.Args524(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +146,8 @@ func TestGatewayTerminalCloseSendsHermesCloseFrameAndDropsHandoff(t *testing.T) 
 		{name: "ban_resumed", reason: ban, resume: true, wantNotice: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// 各自使用独立端口与数据库，两次封禁提示仍各自等待完整阅读时间。
+			t.Parallel()
 			_, rtSrv, storage, db, tunConnCh, openSIDCh := startKickTestEnv(t)
 			ctx := context.Background()
 			const uid int64 = 1000001

@@ -652,8 +652,9 @@ func (s *Server) loadGearSpec(ctx context.Context, ids rigGearIDs) gearPhysicsSp
 		}
 		return v * durability
 	}
-	spec.RodPowerKg = applyDurability(rodPowerKg(load(ids.Rod)), ids.RodHandleDurability)
-	s.logMissingRodPhysics(ids.Rod, load(ids.Rod))
+	rodDef := load(ids.Rod)
+	spec.RodPowerKg = applyDurability(rodPowerKg(rodDef), ids.RodHandleDurability)
+	s.logMissingRodPhysics(ids.Rod, rodDef)
 	spec.ReelPresent = strings.TrimSpace(ids.Reel) != ""
 	spec.ReelDragKg = s.reelLockedDragForSpec(ctx, ids, load(ids.Reel))
 	lineDef := load(ids.Line)

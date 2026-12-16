@@ -4,14 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"net"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"rf4server/internal/config"
 	"rf4server/internal/metrics"
 	"rf4server/internal/proto"
-	"rf4server/internal/store"
 )
 
 // buildAuthPacket 组认证包：01 <重连标记> + u32 长度 + token。
@@ -98,14 +96,7 @@ func TestRealtimeRejectsUnregisteredToken(t *testing.T) {
 // 登录签发的 logintoken 能直接命中，客户端回传的 token 前缀能映射回完整 token；
 // 未签发的 token 必须一条都查不到。
 func TestSQLiteStoreLookupByLogintokenAndPrefix(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "gw-token.db"))
-	if err != nil {
-		t.Fatalf("打开测试库失败: %v", err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatalf("迁移测试库失败: %v", err)
-	}
+	db := openGatewayTestDB(t)
 	s := NewSQLiteStore(db, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
 
@@ -177,14 +168,7 @@ func TestSQLiteStoreLookupByLogintokenAndPrefix(t *testing.T) {
 // 直接调用 SQL 查询也必须把 % 和 _ 当普通字符。若 substr 改回 LIKE ?||'%'，
 // 本测试会单独失败，不依赖 realtime 端到端的双层防御。
 func TestSQLiteStorePrefixQueryIsLiteral(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "gw-token.db"))
-	if err != nil {
-		t.Fatalf("打开测试库失败: %v", err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatalf("迁移测试库失败: %v", err)
-	}
+	db := openGatewayTestDB(t)
 	s := NewSQLiteStore(db, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
 
@@ -224,13 +208,7 @@ func TestSQLiteStorePrefixQueryIsLiteral(t *testing.T) {
 // realtime.go 靠 err 区分「查询异常」与「未登记」。前缀查询若把读库错误当成未命中
 // 静默吞掉，线上库损坏时只会表现为「所有玩家突然未登记」，日志里看不到真实原因。
 func TestSQLiteStoreLookupErrorNotReportedAsNotFound(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "gw-token.db"))
-	if err != nil {
-		t.Fatalf("打开测试库失败: %v", err)
-	}
-	if err := db.Migrate(); err != nil {
-		t.Fatalf("迁移测试库失败: %v", err)
-	}
+	db := openGatewayTestDB(t)
 	s := NewSQLiteStore(db, slog.New(slog.DiscardHandler))
 	if err := db.Close(); err != nil {
 		t.Fatalf("关闭测试库失败: %v", err)

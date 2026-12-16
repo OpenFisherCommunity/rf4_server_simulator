@@ -38,11 +38,12 @@ const (
 	testDBRigStatic
 )
 
-// testDBTemplateSlot 缓存一份模板库的路径，每个 kind 只构建一次。
+// testDBTemplateSlot 每个 kind 只构建一次。单连接装配库另存可反序列化的主库镜像。
 type testDBTemplateSlot struct {
-	once sync.Once
-	path string
-	err  error
+	once  sync.Once
+	path  string
+	image []byte
+	err   error
 }
 
 // testDBTemplates 按 testDBTemplateKind 下标取槽位。必须显式按枚举长度分配：
@@ -67,6 +68,9 @@ func testDBTemplatePath(kind testDBTemplateKind) (string, error) {
 		slot.path = filepath.Join(gameserverTestDBRoot, names[kind])
 		if kind == testDBRigItems || kind == testDBRigStatic {
 			slot.err = buildRigTemplate(slot.path, kind)
+			if slot.err == nil {
+				slot.image, slot.err = os.ReadFile(slot.path)
+			}
 			return
 		}
 		slot.err = buildTestDBTemplate(slot.path, testDBTemplateTables(kind))
@@ -168,10 +172,8 @@ func buildRigTemplate(path string, kind testDBTemplateKind) (err error) {
 	if err := db.RecomputeAutoFishActiveBoosts(ctx); err != nil {
 		return err
 	}
-	if kind == testDBRigItems {
-		// SQLite Deserialize 不支持 WAL 镜像。磁盘副本由 store.Open 恢复 WAL。
-		_, err = db.SQL.Exec(`PRAGMA journal_mode=DELETE`)
-	}
+	// SQLite Deserialize 不支持 WAL 镜像。只切换主库，磁盘副本打开时恢复 WAL。
+	_, err = db.SQL.Exec(`PRAGMA main.journal_mode=DELETE`)
 	return err
 }
 
@@ -191,40 +193,49 @@ func openMigratedTestDB(t *testing.T) *store.DB {
 	return openTestDBFromTemplate(t, testDBMigrated)
 }
 
-// 仅在单连接、无需重开文件的用例中使用。驱动为每个连接复制独立镜像。
-var itemTestImage = sync.OnceValues(func() ([]byte, error) {
-	path, err := testDBTemplatePath(testDBRigItems)
-	if err != nil {
-		return nil, err
-	}
-	return os.ReadFile(path)
-})
-
-// 一份物品镜像约 25 MB，扩容时还需分配新缓冲。多实例用例不能阻塞等待自己释放名额。
+// 两类装配库共用上限，多实例用例不能阻塞等待自己释放名额。
 var memoryRigSlots = make(chan struct{}, 4)
 
 func openRigTestDB(t *testing.T) *store.DB {
 	t.Helper()
+	return openSingleConnRigDB(t, testDBRigItems)
+}
+
+// 只用于无需重开文件的单连接用例。每个连接独立复制主库，静态表仍只读挂载。
+func openSingleConnRigDB(t *testing.T, kind testDBTemplateKind) *store.DB {
+	t.Helper()
 	select {
 	case memoryRigSlots <- struct{}{}:
 		t.Cleanup(func() { <-memoryRigSlots })
-		return openMemoryItemTestDB(t)
 	default:
-		return openTestDBFromTemplate(t, testDBRigItems)
+		return openTestDBFromTemplate(t, kind)
 	}
-}
-
-func openMemoryItemTestDB(t *testing.T) *store.DB {
-	t.Helper()
-	data, err := itemTestImage()
-	if err != nil {
+	if _, err := testDBTemplatePath(kind); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(":memory:")
+	data := testDBTemplates[kind].image
+	var db *store.DB
+	var err error
+	if kind == testDBRigStatic {
+		db, err = store.OpenWithStatic(":memory:", staticTestDBPath())
+	} else {
+		db, err = store.Open(":memory:")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	loadTestDBImage(t, db, data)
+	if kind == testDBRigStatic {
+		if err := db.EnableStaticReadOnly(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
+func loadTestDBImage(t *testing.T, db *store.DB, data []byte) {
+	t.Helper()
 	conn, err := db.SQL.Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -233,9 +244,8 @@ func openMemoryItemTestDB(t *testing.T) *store.DB {
 	if err := conn.Raw(func(raw any) error {
 		return raw.(interface{ Deserialize([]byte) error }).Deserialize(data)
 	}); err != nil {
-		t.Fatalf("载入独立 SQLite 物品库: %v", err)
+		t.Fatalf("载入独立 SQLite 主库: %v", err)
 	}
-	return db
 }
 
 func TestMemoryItemDBIsolation(t *testing.T) {
@@ -251,6 +261,25 @@ func TestMemoryItemDBIsolation(t *testing.T) {
 		}
 		if _, err := db.SQL.Exec("DELETE FROM item_def"); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestMemoryStaticRigDBIsolation(t *testing.T) {
+	for i := 0; i <= cap(memoryRigSlots); i++ {
+		db := openSingleConnRigDB(t, testDBRigStatic)
+		if (db.Path == ":memory:") != (i < cap(memoryRigSlots)) {
+			t.Fatalf("副本 %d 路径异常: %s", i, db.Path)
+		}
+		if _, err := db.SQL.Exec("CREATE TABLE local_marker(id INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		var populated bool
+		if err := db.SQL.QueryRow("SELECT EXISTS(SELECT 1 FROM item_def)").Scan(&populated); err != nil || !populated {
+			t.Fatalf("副本 %d 未挂载静态物品表: %v", i, err)
+		}
+		if _, err := db.SQL.Exec("DELETE FROM main.item_def WHERE 0"); err == nil {
+			t.Fatal("主库静态表未启用写保护")
 		}
 	}
 }
@@ -313,6 +342,9 @@ func openTestDBFromTemplate(t *testing.T, kind testDBTemplateKind) *store.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.db")
 	seedTestDBFile(t, path, kind)
+	if kind == testDBRigStatic {
+		return openStaticDBAtPath(t, path)
+	}
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatalf("打开测试 SQLite: %v", err)

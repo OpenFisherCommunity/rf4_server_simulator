@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"rf4server/internal/config"
 	"rf4server/internal/logging"
 	"rf4server/internal/proto"
 	"rf4server/internal/store"
@@ -16,9 +15,7 @@ const bundleTestPlace = "level_012_north_sea"
 // server_data/static.sqlite3，避免用测试自造定义掩盖清单错误。
 func bundleTestEnv(t *testing.T, gold int64) (*Server, *store.DB, int64) {
 	t.Helper()
-	db := openStaticTestDB(t)
-	srv := NewServer(config.Game{Tunnel: config.Tunnel{PSK: "bundle"}}, logging.Discard(), nil)
-	srv.SetDB(db)
+	srv, db := preparedRigServer(openSingleConnRigDB(t, testDBRigStatic), "bundle")
 	const uid = int64(2201)
 	if _, err := db.EnsureProfile(context.Background(), uid); err != nil {
 		t.Fatal(err)
@@ -332,9 +329,7 @@ func TestPlaceBuyoutAlreadyPurchasedSurvivesBundleDrift(t *testing.T) {
 
 // 没有捆绑包配置的地图（通古斯卡）仍只买权限、不发道具。
 func TestPlaceBuyoutWithoutBundleDefOnlyGrantsAccess(t *testing.T) {
-	db := openStaticTestDB(t)
-	srv := NewServer(config.Game{Tunnel: config.Tunnel{PSK: "bundle"}}, logging.Discard(), nil)
-	srv.SetDB(db)
+	srv, db := preparedRigServer(openSingleConnRigDB(t, testDBRigStatic), "bundle")
 	const uid = int64(2202)
 	if _, err := db.EnsureProfile(context.Background(), uid); err != nil {
 		t.Fatal(err)

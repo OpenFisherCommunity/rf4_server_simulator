@@ -59,51 +59,26 @@ func ActiveHotspotCount(points []FixedPoint) int {
 // CellArea 是单个基础格的面积（平方米）。
 const CellArea = CellM * CellM
 
-// activityCell 是活动区内的一个格子：坐标用于判断热点覆盖，权重用于冷格下限封顶。
-type activityCell struct {
-	GX, GZ int
-	Weight float64
-}
-
-// activityCellsInScope 是活动区口径的**唯一实现**，休眠预算与冷格封顶共用：
+// FishActivityArea 返回活动区面积（平方米），休眠预算与冷格封顶共用：
 //   - global：全图水域格子；
 //   - area：只看深度带覆盖的水域格子；
 //   - 旧涂格与 deep/DeepMinM 分支已随 PR-4 旧模型删除。
 //
 // A5 陷阱：InDepthBand 空带返回 true。这里必须先判 len(p.DepthBands)>0，
 // 否则没配带的鱼会把全部水域算作活动区（封顶反向放开、预算反向放宽）。
-// water 是惰性供给：area 空带守卫在取数前返回，封顶路径不无条件多查全图水纹。
-func activityCellsInScope(p *FishPaint, water func() []WaterCell) []activityCell {
-	if p == nil {
-		return nil
-	}
-	var out []activityCell
-	addWater := func(inBand func(float64) bool) {
-		for _, c := range water() {
-			d := c.Depth
-			if d <= 0 || !inBand(d) {
-				continue
-			}
-			out = append(out, activityCell{GX: c.GX, GZ: c.GZ, Weight: float64(p.Weight)})
-		}
-	}
-	switch p.Mode {
-	case "area":
-		if len(p.DepthBands) == 0 {
-			return nil
-		}
-		addWater(func(d float64) bool { return p.InDepthBand(d) })
-	default:
-		addWater(func(float64) bool { return true })
-	}
-	return out
-}
-
-// FishActivityArea 返回活动区面积（平方米），口径见 activityCellsInScope。
-// 休眠预算的分母必须走本函数，否则涂格态区域鱼会因深度带为空得到 actArea=0、
-// 整段跳过预算（复审 P2-1）。
 func FishActivityArea(p *FishPaint, water []WaterCell) float64 {
-	return CellArea * float64(len(activityCellsInScope(p, func() []WaterCell { return water })))
+	if p == nil || (p.Mode == "area" && len(p.DepthBands) == 0) {
+		return 0
+	}
+	// 只需要格数，不为每个鱼种再复制整张水域的坐标与权重。
+	count := 0
+	for _, c := range water {
+		if c.Depth <= 0 || (p.Mode == "area" && !p.InDepthBand(c.Depth)) {
+			continue
+		}
+		count++
+	}
+	return CellArea * float64(count)
 }
 
 // HotspotArea 是单个热点的实际覆盖面积：Shape="lure" 方块 4r²，其余（含空 Shape）圆 πr²。
@@ -195,10 +170,22 @@ func ActiveHotspotArea(points []FixedPoint) float64 {
 			}
 		} else {
 			hits := 0
+			// 圆和方块在中心水平线上最宽。先排除整列都碰不到的热点，
+			// 保留原网格起点和步长，边界格仍由 HotspotHit 判定。
+			column := make([]FixedPoint, 0, len(live))
 			for x := minX + step/2; x < maxX; x += step {
+				column = column[:0]
+				for i := range live {
+					if HotspotHit(live[i], x, live[i].Z) {
+						column = append(column, live[i])
+					}
+				}
+				if len(column) == 0 {
+					continue
+				}
 				for z := minZ + step/2; z < maxZ; z += step {
-					for _, fp := range live {
-						if HotspotHit(fp, x, z) {
+					for i := range column {
+						if HotspotHit(column[i], x, z) {
 							hits++
 							break
 						}

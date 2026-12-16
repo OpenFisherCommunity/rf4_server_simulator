@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"maps"
-	"path/filepath"
 	"testing"
 )
 
@@ -98,14 +97,7 @@ func TestFishBaitOverrideLegacyKeys(t *testing.T) {
 }
 
 func TestFishBaitOverrideRoundTrip(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "bait-override.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 	ctx := context.Background()
 
 	want := FishBaitOverride{
@@ -178,14 +170,7 @@ func TestFishBaitOverrideRoundTrip(t *testing.T) {
 }
 
 func TestFishBaitOverrideSanitizesInput(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "bait-override-sanitize.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedTestDB(t)
 	ctx := context.Background()
 	// 空串、未知模式、负数间隔都应被规范化，避免脏数据进判鱼路径。
 	o := FishBaitOverride{

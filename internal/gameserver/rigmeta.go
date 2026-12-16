@@ -350,17 +350,26 @@ func baitQuantity(row *store.Item) int64 {
 
 // rigTypeOfItem 返回竿实例的钓组类型；缺失时按竿型派生。
 func (s *Server) rigTypeOfItem(ctx context.Context, row *store.Item) int64 {
-	fields, err := FieldsFromJSON(row.FieldsJSON)
-	if err == nil {
-		if idx := fieldIdxByCS(row.WireClass, csRigObject); idx >= 0 && idx < len(fields) {
-			if f5 := fields[idx].Val; f5 != nil && f5.FieldCount() > 1 {
-				if rt := int64(u32Of(f5.Field(1).Num)); rt > 0 {
-					return rt
-				}
-			}
+	rt, _ := s.rigTypeAndObject(ctx, row)
+	return rt
+}
+
+// rigTypeAndObject 从同一份竿实例解析钓组类型和组件所在的 f5。
+func (s *Server) rigTypeAndObject(ctx context.Context, row *store.Item) (int64, *proto.Value) {
+	if row == nil {
+		return 0, nil
+	}
+	fields, _ := FieldsFromJSON(row.FieldsJSON)
+	var f5 *proto.Value
+	if field := rigF5Field(fields, row.WireClass); field != nil {
+		f5 = field.Val
+	}
+	if f5 != nil && f5.FieldCount() > 1 {
+		if rt := int64(u32Of(f5.Field(1).Num)); rt > 0 {
+			return rt, f5
 		}
 	}
-	return s.defaultRigTypeForRod(ctx, row.ItemID)
+	return s.defaultRigTypeForRod(ctx, row.ItemID), f5
 }
 
 // ensureRodTip 确保竿实例的尖梢字段非空并落库，返回是否新写入。

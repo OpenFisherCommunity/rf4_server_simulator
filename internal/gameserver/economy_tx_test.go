@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"rf4server/internal/config"
 	"rf4server/internal/logging"
 	"rf4server/internal/proto"
 	"rf4server/internal/store"
@@ -13,10 +12,7 @@ import (
 
 func newEconomyTxTestServer(t *testing.T) (*Server, *store.DB) {
 	t.Helper()
-	db := openItemTestDB(t)
-	srv := NewServer(config.Game{Tunnel: config.Tunnel{PSK: "econ"}}, logging.Discard(), nil)
-	srv.SetDB(db)
-	return srv, db
+	return preparedRigServer(openRigTestDB(t), "econ")
 }
 
 func seedEconomyItemDef(t *testing.T, db *store.DB, numericID int64, itemID string, category int64) {

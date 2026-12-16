@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -134,16 +133,8 @@ func TestNextUseridCorruptCounter(t *testing.T) {
 // TestNextUseridTwoHandlesUnique 两个连接句柄指向同一个库文件时也不得重复：
 // 生产里网关与 admin 进程共享同一个主库，计数器是跨句柄的。
 func TestNextUseridTwoHandlesUnique(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "shared.db")
-	first, err := store.Open(path)
-	if err != nil {
-		t.Fatalf("打开第一个库句柄失败: %v", err)
-	}
-	defer func() { _ = first.Close() }()
-	if err := first.Migrate(); err != nil {
-		t.Fatalf("迁移失败: %v", err)
-	}
-	second, err := store.Open(path)
+	first := openGatewayTestDB(t)
+	second, err := store.Open(first.Path)
 	if err != nil {
 		t.Fatalf("打开第二个库句柄失败: %v", err)
 	}
