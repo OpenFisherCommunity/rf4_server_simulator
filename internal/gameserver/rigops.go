@@ -1887,19 +1887,18 @@ func (s *Server) rodRowForRigObject(ctx context.Context, uid int64, gear string)
 			return row, gear
 		}
 	}
-	guids, _ := s.DB.ItemGUIDsByContainers(ctx, uid, []string{"backpack", "rig"})
+	rows, _ := s.DB.ListItemsByContainersOrdered(ctx, uid, []string{"backpack", "rig"})
 	rodPrefixes := []string{"tele_", "spin_", "cast_", "match_", "feed_"}
-	for _, g := range guids {
-		row, err := s.DB.GetItemByGUID(ctx, g)
-		if err != nil || row == nil {
+	for _, row := range rows {
+		if row == nil {
 			continue
 		}
 		if row.WireClass == "cnolibojkao" {
-			return row, g
+			return row, row.GUID
 		}
 		for _, p := range rodPrefixes {
 			if strings.HasPrefix(row.ItemID, p) {
-				return row, g
+				return row, row.GUID
 			}
 		}
 	}
@@ -1915,16 +1914,15 @@ func (s *Server) rigItem157Fallback(ctx context.Context, uid int64, rigGUID stri
 	}
 	var rigNID uint64
 	var work, dur float64 = 1.0, 1.0
-	if row, err := s.DB.GetItemByGUID(ctx, rigGUID); err == nil && row != nil {
+	var comps map[int64]rigComp
+	var name string
+	var rigType int64 = 1
+	row, err := s.DB.GetItemByGUID(ctx, rigGUID)
+	if err == nil && row != nil {
 		if row.NumericID > 0 {
 			rigNID = uint64(row.NumericID)
 		}
 		work, dur = row.Workmanship, row.Durability
-	}
-	var comps map[int64]rigComp
-	var name string
-	var rigType int64 = 1
-	if row, err := s.DB.GetItemByGUID(ctx, rigGUID); err == nil && row != nil {
 		if fields, ferr := FieldsFromJSON(row.FieldsJSON); ferr == nil {
 			if idx := fieldIdxByCS(row.WireClass, csRigObject); idx >= 0 && idx < len(fields) {
 				if f5 := fields[idx].Val; f5 != nil && f5.Kind == proto.KindObj {

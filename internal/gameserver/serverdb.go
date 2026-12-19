@@ -268,11 +268,10 @@ func (s *Server) buildFightItems(ctx context.Context, uid int64, full bool, gear
 	}
 	if gear == "" {
 		// 无手持竿：取背包第一件竿
-		guids, _ := s.DB.ItemGUIDsByContainers(ctx, uid, []string{"backpack", "rig"})
-		for _, g := range guids {
-			row, err := s.DB.GetItemByGUID(ctx, g)
-			if err == nil && row.WireClass == "cnolibojkao" {
-				gear = g
+		rows, _ := s.DB.ListItemsByContainersOrdered(ctx, uid, []string{"backpack", "rig"})
+		for _, row := range rows {
+			if row != nil && row.WireClass == "cnolibojkao" {
+				gear = row.GUID
 				break
 			}
 		}
