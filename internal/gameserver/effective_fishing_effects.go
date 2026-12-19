@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 
 	"rf4server/internal/proto"
@@ -23,6 +24,48 @@ type effectiveFishingEffects struct {
 
 func (e effectiveFishingEffects) mastery(catID int64) float64 {
 	return clampFloat(e.Mastery[catID]+e.GearMastery[catID], 0, effectiveSkillCap)
+}
+
+func isHanditemSkill(nodeID int64) bool {
+	switch nodeID {
+	case 330, 530, 331, 531: // 弹弓、眼镜蛇
+		return true
+	default:
+		return false
+	}
+}
+
+// 只有弹弓和眼镜蛇可由任一钓法解锁。其他共享等级的节点仍有各自的门槛。
+func (nd skillNodeDef) unlockCategories() []int64 {
+	if isHanditemSkill(nd.NodeID) {
+		return []int64{1, 3}
+	}
+	return []int64{nd.CatID}
+}
+
+func (e effectiveFishingEffects) unlocked(nd skillNodeDef) bool {
+	for _, cat := range nd.unlockCategories() {
+		if nodeUnlocked(nd, e.Mastery[cat], e.GearMastery[cat]) {
+			return true
+		}
+	}
+	return false
+}
+
+// 收竿只返回当前钓法。另一页的工具刚解锁时才需要补推整树。
+func (s *Server) handitemUnlockedByGain(catID int64, effects effectiveFishingEffects, gain float64) bool {
+	if gain <= 0 || (catID != 1 && catID != 3) {
+		return false
+	}
+	before := effects
+	before.Mastery = maps.Clone(effects.Mastery)
+	before.Mastery[catID] -= gain
+	for _, nd := range s.skillDefsOfCat(catID) {
+		if isHanditemSkill(nd.NodeID) && effects.unlocked(nd) && !before.unlocked(nd) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e effectiveFishingEffects) nodeLevel(nd skillNodeDef) int64 {
@@ -190,7 +233,7 @@ func (s *Server) skillCategory312(catID int64, effects effectiveFishingEffects) 
 				3: proto.U32(uint32(level)),
 				4: proto.U32(f32bitsOf(nd.EffectPct)),
 				5: proto.U32(uint32(nd.GroupID)),
-				6: proto.U32(boolU32(nodeUnlocked(nd, effects.Mastery[nd.CatID], effects.GearMastery[nd.CatID]))),
+				6: proto.U32(boolU32(effects.unlocked(nd))),
 			}))
 	}
 	return wiregen.MustMakeObj("kmepameiibi", map[int]*proto.Value{

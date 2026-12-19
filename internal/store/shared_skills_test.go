@@ -176,7 +176,7 @@ func TestSkillLinkMigrationUpgradesExistingSkillRows(t *testing.T) {
 	ctx := context.Background()
 	const uid = int64(45)
 	if _, err := db.SQL.Exec(`DROP TABLE skill_link;
-		DELETE FROM schema_migrations WHERE version=34;
+		DELETE FROM schema_migrations WHERE version IN (34,133);
 		INSERT INTO skill_node(uid,node_id,level) VALUES(?,514,2),(?,701,1),(?,1002,0)`, uid, uid, uid); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,41 @@ func TestSkillLinkMigrationUpgradesExistingSkillRows(t *testing.T) {
 		t.Fatalf("spent=%d err=%v", spent, err)
 	}
 	var links int
-	if err := db.SQL.QueryRow(`SELECT COUNT(*) FROM skill_link`).Scan(&links); err != nil || links != 8 {
+	if err := db.SQL.QueryRow(`SELECT COUNT(*) FROM skill_link WHERE link_id IN (1,2,3)`).Scan(&links); err != nil || links != 8 {
 		t.Fatalf("links=%d err=%v", links, err)
+	}
+}
+
+func TestHanditemSkillLinkMigration(t *testing.T) {
+	ctx := t.Context()
+	fresh := openMigratedTestDB(t)
+	assertCount(t, fresh, "SELECT COUNT(*) FROM skill_link WHERE node_id IN (330,530,331,531)", 4)
+
+	db := openCatchHistoryDBAtVersion(t, 132)
+	mustExec(t, db, `INSERT INTO skill_node(uid,node_id,level) VALUES (86,330,1),(86,530,3),(86,331,2);
+		CREATE TRIGGER reject_tool_links BEFORE INSERT ON schema_migrations
+		WHEN NEW.version=133 BEGIN SELECT RAISE(ABORT,'test rollback'); END`)
+	if err := db.Migrate(); err == nil {
+		t.Fatal("迁移登记失败应回滚")
+	}
+	assertCount(t, db, "SELECT COUNT(*) FROM skill_link WHERE node_id IN (330,530,331,531)", 0)
+	assertCount(t, db, "SELECT COUNT(*) FROM schema_migrations WHERE version=133", 0)
+	assertCount(t, db, "SELECT COUNT(*) FROM skill_node WHERE uid=86", 3)
+	mustExec(t, db, "DROP TRIGGER reject_tool_links")
+	for range 2 {
+		if err := db.Migrate(); err != nil {
+			t.Fatal(err)
+		}
+		nodes, err := db.ListSkillNodes(ctx, 86)
+		if err != nil || !reflect.DeepEqual(nodes, map[int64]int64{330: 3, 530: 3, 331: 2, 531: 2}) {
+			t.Fatalf("旧档等级投影=%v err=%v", nodes, err)
+		}
+		if spent, err := db.SkillNodeLevelSum(ctx, 86); err != nil || spent != 5 {
+			t.Fatalf("旧档已用点数=%d want 5 err=%v", spent, err)
+		}
+		raw, err := db.listRawSkillNodes(ctx, 86)
+		if err != nil || !reflect.DeepEqual(raw, map[int64]int64{330: 1, 530: 3, 331: 2}) {
+			t.Fatalf("旧档被改写: %v err=%v", raw, err)
+		}
 	}
 }

@@ -369,8 +369,9 @@ func TestDynamicHanditemThrowSkillDistance(t *testing.T) {
 		{"sim_ct_s", 0, 0, 0, 3, 67},
 		{"kf_lts_l25", 0, 0, 3, 0, 140},
 	} {
+		// 旧档可能两侧等级不等。SetSkillNode 会同步整组，直接写原始行才能复现旧档。
 		for node, level := range map[int64]int64{330: tc.slingBottom, 530: tc.slingFloat, 331: tc.cobraBottom, 531: tc.cobraFloat} {
-			if err := db.SetSkillNode(ctx, uid, node, level); err != nil {
+			if _, err := db.SQL.ExecContext(ctx, `INSERT OR REPLACE INTO skill_node(uid,node_id,level) VALUES(?,?,?)`, uid, node, level); err != nil {
 				t.Fatal(err)
 			}
 		}

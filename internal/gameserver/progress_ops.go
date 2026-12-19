@@ -284,6 +284,20 @@ func (s *Server) settleStatics(ctx context.Context, species string) [6]int64 {
 	return [6]int64{f0, f1, f2, f3, f4, f5}
 }
 
+// 一竿只有一张结算卡。每尾鱼的回执独立去重，重试时也可能只有副鱼新入账。
+func (r *settleXpResult) freshSkillGain(extras ...*settleXpResult) float64 {
+	var gain float64
+	if !r.replayed {
+		gain = r.skillGain
+	}
+	for _, extra := range extras {
+		if !extra.replayed && extra.skillID == r.skillID {
+			gain += extra.skillGain
+		}
+	}
+	return gain
+}
+
 // buildSettle813 构造 813 搏斗统计块：f8 是 310 经验块，f9 是 25 鱼条目。
 // 310.f1 保存本次升级数，310.f6 保存加成分解，813.f4 由第五项静态值随机缩放。
 func (s *Server) buildSettle813(ctx context.Context, uid int64, f *RolledFish, r *settleXpResult, extras ...*settleXpResult) *proto.Value {
@@ -296,18 +310,10 @@ func (s *Server) buildSettle813(ctx context.Context, uid int64, f *RolledFish, r
 	// 310 经验块：f0=总经验，f1=升级数，f2=钓法大类，f3=熟练度增量，f6=加成分解。
 	// 重放回执只还原事实，不能再次触发熟练度提示；满级后尤其会误弹旧的 +0.x = 100%。
 	levelsGained := int64(0)
-	skillGain := r.skillGain
+	skillGain := r.freshSkillGain(extras...)
 	skillID := r.skillID
-	if r.replayed {
-		skillGain = 0
-	} else {
+	if !r.replayed {
 		levelsGained = max(0, r.levelsGained)
-	}
-	// 一竿只有一张结算卡。每尾鱼的回执独立去重，重试时也可能只有副鱼新入账。
-	for _, extra := range extras {
-		if !extra.replayed && extra.skillID == skillID {
-			skillGain += extra.skillGain
-		}
 	}
 	if skillGain <= 0 {
 		// 无熟练度可报（满级钳到 0 / 回执重放）：310.f2 归零 = 官服「无技能大类」
@@ -410,7 +416,11 @@ func (s *Server) fishingEndSettle(ctx *Ctx) ([]byte, bool) {
 	s.settleReelInExtrasAndAwards(ctx, cctx, st, &settlement)
 	if hasFish {
 		settlement.stats813 = s.buildSettle813(cctx, uid, pending, settlement.res, settlement.extraResults...)
-		settlement.skill312 = s.buildSingleSkill312(cctx, uid, settlement.res.skillID)
+		cat := settlement.res.skillID
+		effects, _ := s.effectiveFishingSkills(cctx, uid)
+		settlement.skill312 = s.skillCategory312(cat, effects)
+		gain := settlement.res.freshSkillGain(settlement.extraResults...)
+		settlement.toolUnlocked = s.handitemUnlockedByGain(cat, effects, gain)
 	}
 
 	// 801 即使空竿也返回完整对象，f0/f6/f7 为 null。
@@ -471,6 +481,7 @@ type reelInSettlement struct {
 	stats813     *proto.Value
 	profileTree  *proto.Value
 	skill312     *proto.Value
+	toolUnlocked bool
 	qualChanges  map[int64]store.QualificationState
 	extraResults []*settleXpResult
 	qualCups     []*store.Item
@@ -697,6 +708,8 @@ func (s *Server) pushReelInProgress(ctx *Ctx, r *reelInSettlement) {
 		if leveledUp {
 			ctx.Sess.Push2_6(max(1, level-1))
 			ctx.Sess.pushLevelUpChat(level)
+		} else if r.toolUnlocked {
+			ctx.AfterResponse(func() { ctx.Sess.Push2_4SkillTree("打窝工具解锁") })
 		}
 		if fresh {
 			ctx.Sess.Push2_1()
