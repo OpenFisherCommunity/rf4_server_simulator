@@ -98,11 +98,27 @@ func CafeDefaultTemplates(ctx context.Context, db *store.DB, level string, now i
 	if len(catalog) == 0 {
 		return nil, nil
 	}
+	// 同一水域的报价资产会重复出现同一鱼种，且末尾生成的十个槽位还会
+	// 再次读取这些鱼种的档位线。按本次模板生成生命周期缓存，避免重复查询
+	// 静态库，同时保持 GradeLines 的缺失字段语义不变。
+	type gradeLines struct {
+		val, trophy, blue *int64
+	}
+	gradeCache := make(map[string]gradeLines, len(catalog))
+	getGradeLines := func(species string) gradeLines {
+		if cached, ok := gradeCache[species]; ok {
+			return cached
+		}
+		v, t, b := db.GradeLines(ctx, species)
+		cached := gradeLines{val: v, trophy: t, blue: b}
+		gradeCache[species] = cached
+		return cached
+	}
 	ordinary, large := []cafeRewardTemplate{}, []cafeRewardTemplate{}
 	highest := map[string]cafeRewardTemplate{}
 	for _, row := range catalog {
-		v, t, b := db.GradeLines(ctx, row.Species)
-		if gradeFromLines(v, t, b, row.MinWeightG) >= 3 {
+		lines := getGradeLines(row.Species)
+		if gradeFromLines(lines.val, lines.trophy, lines.blue, row.MinWeightG) >= 3 {
 			large = append(large, row)
 		} else {
 			ordinary = append(ordinary, row)
@@ -140,15 +156,15 @@ func CafeDefaultTemplates(ctx context.Context, db *store.DB, level string, now i
 		if !ok {
 			continue
 		}
-		_, t, b := db.GradeLines(ctx, fish.FishKey)
-		if t == nil || b == nil || *t <= 0 || *b <= *t {
+		lines := getGradeLines(fish.FishKey)
+		if lines.trophy == nil || lines.blue == nil || *lines.trophy <= 0 || *lines.blue <= *lines.trophy {
 			continue
 		}
-		lo := *b
+		lo := *lines.blue
 		if isVariant {
-			lo = max(*t, base.MinWeightG)
+			lo = max(*lines.trophy, base.MinWeightG)
 		}
-		hi := *b + *b/50
+		hi := *lines.blue + *lines.blue/50
 		var naturalMax int64
 		if err := db.SQL.QueryRowContext(ctx, `SELECT COALESCE(max_g,0) FROM species_weight WHERE fish_key=?`, fish.FishKey).Scan(&naturalMax); err != nil {
 			return nil, err
@@ -227,8 +243,8 @@ func CafeDefaultTemplates(ctx context.Context, db *store.DB, level string, now i
 				}
 			}
 		}
-		v, t, b := db.GradeLines(ctx, row.Species)
-		out = append(out, store.CafeOrderTemplate{Species: row.Species, MinWeightG: weight, Quantity: qty, RewardCents: reward, OfferSize: gradeFromLines(v, t, b, weight), PeriodSeconds: period, PhaseSeconds: phase, PricingVersion: version})
+		lines := getGradeLines(row.Species)
+		out = append(out, store.CafeOrderTemplate{Species: row.Species, MinWeightG: weight, Quantity: qty, RewardCents: reward, OfferSize: gradeFromLines(lines.val, lines.trophy, lines.blue, weight), PeriodSeconds: period, PhaseSeconds: phase, PricingVersion: version})
 	}
 	return out, nil
 }
