@@ -242,11 +242,17 @@ func setItemLengthField(row *store.Item, fields []proto.Field, length int64) boo
 }
 
 func (s *Server) itemBrokenForMount(ctx context.Context, row *store.Item) bool {
+	return s.itemBrokenForMountWithDef(ctx, row, nil)
+}
+
+func (s *Server) itemBrokenForMountWithDef(ctx context.Context, row *store.Item, def *store.ItemDef) bool {
 	if row == nil || row.Durability <= 0 {
 		return true
 	}
-	def, err := s.itemDefForRow(ctx, row)
-	if err != nil || def == nil || def.Category != catLine {
+	if def == nil {
+		def, _ = s.itemDefForRow(ctx, row)
+	}
+	if def == nil || def.Category != catLine {
 		return false
 	}
 	return s.itemLength(ctx, row) <= 0

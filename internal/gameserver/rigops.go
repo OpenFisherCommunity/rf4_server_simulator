@@ -1149,11 +1149,15 @@ func (s *Server) rigSetComponent(ctx context.Context, uid int64, parentGUID stri
 		return res
 	}
 
-	itemCat, hasCat := s.itemCategoryOf(ctx, it)
+	itemDef, _ := s.DB.GetItemDefForItem(ctx, it)
+	itemCat, hasCat := int64(0), false
+	if itemDef != nil {
+		itemCat, hasCat = itemDef.Category, true
+	}
 	if !hasCat && (opts.SplitStack || opts.HanditemFullStack) {
 		return &rigSetResult{Rejected: true, Err: fmt.Errorf("无法读取装配物品定义")}
 	}
-	if s.itemBrokenForMount(ctx, it) {
+	if s.itemBrokenForMountWithDef(ctx, it, itemDef) {
 		s.log.Warn("装配被拒：物品已损坏或鱼线长度耗尽", "item", shortGUID(itemGUID),
 			"durability", it.Durability, "category", itemCat)
 		res.Rejected = true
@@ -1164,7 +1168,8 @@ func (s *Server) rigSetComponent(ctx context.Context, uid int64, parentGUID stri
 	if err != nil {
 		return &rigSetResult{Rejected: true, Err: err}
 	}
-	if pcat, _ := s.itemCategoryOf(ctx, prow); pcat == gearCatRod && prow.Durability <= 0 {
+	parentDef, _ := s.DB.GetItemDefForItem(ctx, prow)
+	if parentDef != nil && parentDef.Category == gearCatRod && prow.Durability <= 0 {
 		s.log.Warn("装配被拒：父竿已损坏", "parent", shortGUID(parentGUID),
 			"durability", prow.Durability)
 		res.Rejected = true
