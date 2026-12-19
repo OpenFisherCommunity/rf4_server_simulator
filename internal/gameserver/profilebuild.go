@@ -865,13 +865,30 @@ func (s *Session) appendFightItemTrees(ctx context.Context, items []*proto.Value
 			seen[item.Fields[idx].GuidHex()] = true
 		}
 	}
+	candidates := make([]string, 0, len(extraGUIDs))
 	for _, g := range extraGUIDs {
 		if g == "" || seen[g] {
 			continue
 		}
 		seen[g] = true
-		row, gerr := s.Srv.DB.GetItemByGUID(ctx, g)
-		if gerr != nil || row == nil || row.UID != s.Userid {
+		candidates = append(candidates, g)
+	}
+	byGUID, batchErr := s.Srv.DB.ItemsByGUIDs(ctx, s.Userid, candidates)
+	if batchErr != nil {
+		// This helper historically skipped an individual read failure and kept
+		// appending the other trees. Preserve that tolerant behavior if the
+		// batched query itself fails.
+		byGUID = make(map[string]*store.Item, len(candidates))
+		for _, g := range candidates {
+			row, gerr := s.Srv.DB.GetItemByGUID(ctx, g)
+			if gerr == nil && row != nil && row.UID == s.Userid {
+				byGUID[g] = row
+			}
+		}
+	}
+	for _, g := range candidates {
+		row := byGUID[g]
+		if row == nil || row.UID != s.Userid {
 			continue
 		}
 		tree, terr := s.Srv.ItemToTree(ctx, row)
