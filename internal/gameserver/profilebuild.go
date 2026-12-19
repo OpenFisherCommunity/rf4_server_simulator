@@ -750,8 +750,8 @@ func (s *Session) Push4_22FightSync(gear string, extraGUIDs []string) {
 // 北海 5 拟饵 + 4 独立钩行）时漏发，客户端搏鱼 ctor 读挂载态判定翻车 →
 // 保持力×0.05 → f0=1 秒脱（docs/搏鱼脱钩根因与修复整体方案-2026-11-13.md §七.1）。
 // 查询/构树失败向上返回错误、由调用方整帧放弃（绝不发缺钩/拟饵树的帧——
-// 那正是秒脱形状）；组件数量为个位数（每 2s 热路径），逐个读物品行可接受，
-// 品类走批量 IN 查询。
+// 那正是秒脱形状）；组件数量为个位数（每 2s 热路径），实例行按 GUID 批量读取，
+// 品类继续走批量 IN 查询。
 func (s *Session) appendFightHookLureTrees(ctx context.Context, items []*proto.Value, gear string) ([]*proto.Value, error) {
 	comps := s.Srv.storedRigComponents(ctx, gear)
 	if len(comps) == 0 {
