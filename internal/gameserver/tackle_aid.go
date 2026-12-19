@@ -2,10 +2,13 @@ package gameserver
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
+
+	"rf4server/internal/store"
 )
 
 // tackleAidItem 备用渔具里的一件物品。
@@ -81,37 +84,72 @@ func (s *Server) tackleAidItemsFor(ctx context.Context, place, kind string) ([]t
 	return fallback, fallback != nil
 }
 
-// grantTackleAid 发放一套备用渔具：逐件落库、分配背包空槽，并推给客户端。
-func (s *Server) grantTackleAid(ctx context.Context, c *Ctx, uid int64, items []tackleAidItem) int {
-	var slot int64
-	if err := s.DB.SQL.QueryRowContext(ctx,
-		`SELECT COALESCE(MAX(slot),-1)+1 FROM item WHERE uid=? AND container='backpack'`,
-		uid).Scan(&slot); err != nil {
-		c.Log.Warn("备用渔具取空槽失败", "err", err)
-		return 0
+func tackleAidCoolingDown(ctx context.Context, q store.KVReader, key string) (bool, error) {
+	raw, _, err := store.KVGetFrom(ctx, q, key)
+	if err == sql.ErrNoRows {
+		return false, nil
 	}
-	granted := 0
+	if err != nil {
+		return false, err
+	}
+	last, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return false, err
+	}
+	return last > 0 && time.Since(time.Unix(last, 0)) < tackleAidCooldown, nil
+}
+
+// grantTackleAid 只返回已提交的独立实例。冷却内返回空列表，不延长冷却。
+func (s *Server) grantTackleAid(ctx context.Context, uid int64, key string, items []tackleAidItem) ([]*store.Item, error) {
+	// 预检查省去冷却内的整套构造。物化竿、拟饵等会查静态定义，须在占用单连接前完成。
+	if cooling, err := tackleAidCoolingDown(ctx, s.DB.SQL, key); err != nil || cooling {
+		return nil, err
+	}
+	rows := make([]*store.Item, 0, len(items))
 	for _, it := range items {
-		qty := it.Qty
-		if qty <= 0 {
-			qty = 1
+		row, err := s.prepareNewItem(ctx, uid, it.ItemID, "backpack", max(1, it.Qty), "")
+		if err != nil {
+			return nil, fmt.Errorf("构造 %s: %w", it.ItemID, err)
 		}
-		row, gerr := s.CreateItem(ctx, uid, it.ItemID, "backpack", qty)
-		if gerr != nil || row == nil {
-			c.Log.Warn("备用渔具发放失败", "item", it.ItemID, "err", gerr)
-			continue
-		}
-		if _, serr := s.DB.SQL.ExecContext(ctx,
-			`UPDATE item SET slot=? WHERE guid=?`, slot, row.GUID); serr != nil {
-			c.Log.Warn("备用渔具槽位设置失败", "item", it.ItemID, "slot", slot, "err", serr)
-		}
-		slot++
-		granted++
-		if c.Sess != nil {
-			s.pushItemUpdate(c.Sess.Userid, row)
+		rows = append(rows, row)
+	}
+
+	tx, err := beginEconomyTx(ctx, s.DB)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	// 不同 call_id 可以同时通过预检查，取得写锁后再决定是否发放。
+	if err := store.KVLockTx(ctx, tx, key); err != nil {
+		return nil, err
+	}
+	if cooling, err := tackleAidCoolingDown(ctx, tx, key); err != nil || cooling {
+		return nil, err
+	}
+	slot, err := nextFreeSlotTx(ctx, tx, uid, "backpack")
+	if err != nil {
+		return nil, err
+	}
+	for i, row := range rows {
+		row.Slot = slot + int64(i)
+		if err := insertItemTx(ctx, tx, row); err != nil {
+			return nil, fmt.Errorf("写入 %s 槽位 %d: %w", row.ItemID, row.Slot, err)
 		}
 	}
-	return granted
+	stamp := strconv.FormatInt(time.Now().Unix(), 10)
+	if err := store.KVSetTx(ctx, tx, key, stamp); err != nil {
+		return nil, err
+	}
+	// KVSetTx 不返回影响行数，防止触发器以 RAISE(IGNORE) 静默跳过冷却。
+	if saved, _, err := store.KVGetTx(ctx, tx, key); err != nil {
+		return nil, err
+	} else if saved != stamp {
+		return nil, fmt.Errorf("备用渔具冷却未更新")
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // hTackleAid 处理 3/14（备用浮子渔具）与 3/15（备用纺车竿渔具）。
@@ -122,7 +160,7 @@ func (s *Server) grantTackleAid(ctx context.Context, c *Ctx, uid int64, items []
 func hTackleAid(ctx *Ctx) ([]byte, bool) {
 	srv := ctx.Sess.Srv
 	if srv == nil || srv.DB == nil {
-		return []byte{0x00}, true
+		return []byte{0x0F}, true
 	}
 	kind := "float"
 	name := "浮子渔具"
@@ -138,23 +176,19 @@ func hTackleAid(ctx *Ctx) ([]byte, bool) {
 		ctx.Log.Info("备用渔具未配置", "place", place, "kind", kind)
 		return []byte{0x00}, true
 	}
-	// 游戏内每天只能领一次（浮子/纺车各一次）。
-	// 客户端世界时钟按 24 倍速推进，1 游戏日 = 60 分钟现实时间，因此用真实时间做冷却；
-	// 按真实时间记录，重登不会刷新（否则重登就能再领一次）。
 	dayKey := fmt.Sprintf("tackle_aid_last:%d:%s", ctx.Sess.Userid, kind)
-	if lastUnix, err := srv.DB.KVGetInt64(cctx, dayKey); err == nil && lastUnix > 0 {
-		if elapsed := time.Since(time.Unix(lastUnix, 0)); elapsed < tackleAidCooldown {
-			ctx.Log.Info("备用渔具本游戏日已领取", "place", place, "kind", kind,
-				"elapsed_min", int(elapsed.Minutes()), "cooldown_min", int(tackleAidCooldown.Minutes()))
-			// 回 false：客户端据此提示"已领取"而不是"领取成功"。
-			return []byte{0x0F}, true
-		}
+	rows, err := srv.grantTackleAid(cctx, ctx.Sess.Userid, dayKey, items)
+	if err != nil {
+		ctx.Log.Warn("备用渔具发放失败", "place", place, "kind", kind, "err", err)
+		return []byte{0x0F}, true
 	}
-	granted := srv.grantTackleAid(cctx, ctx, ctx.Sess.Userid, items)
-	if granted > 0 {
-		_ = srv.DB.SetTackleAidTime(cctx, dayKey, strconv.FormatInt(time.Now().Unix(), 10))
+	if len(rows) == 0 {
+		ctx.Log.Info("备用渔具本游戏日已领取", "place", place, "kind", kind)
+		return []byte{0x0F}, true
 	}
-	ctx.Log.Info("备用渔具已发放", "place", place, "kind", name, "granted", granted,
-		"total", len(items))
+	for _, row := range rows {
+		srv.pushItemUpdate(ctx.Sess.Userid, row)
+	}
+	ctx.Log.Info("备用渔具已发放", "place", place, "kind", name, "granted", len(rows))
 	return []byte{0x00}, true
 }
