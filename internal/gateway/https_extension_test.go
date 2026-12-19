@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -98,5 +99,36 @@ func TestExtensionSharesOnlyLoginTLS(t *testing.T) {
 	}
 	if n := calls.Load(); n != 2 {
 		t.Fatalf("extension invoked %d times, want 2", n)
+	}
+}
+
+func TestChainHTTPExtensionsStopsAtFirstMatch(t *testing.T) {
+	var calls []string
+	chain := ChainHTTPExtensions(
+		HTTPExtensionFunc(func(http.ResponseWriter, *http.Request) bool {
+			calls = append(calls, "miss")
+			return false
+		}),
+		HTTPExtensionFunc(func(http.ResponseWriter, *http.Request) bool {
+			calls = append(calls, "hit")
+			return true
+		}),
+		HTTPExtensionFunc(func(http.ResponseWriter, *http.Request) bool {
+			calls = append(calls, "after")
+			return true
+		}),
+	)
+	if !chain.HandleHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://localhost/ofcm/v1/test", nil)) {
+		t.Fatal("chain should report handled")
+	}
+	if !reflect.DeepEqual(calls, []string{"miss", "hit"}) {
+		t.Fatalf("chain calls = %v", calls)
+	}
+}
+
+func TestChainHTTPExtensionsSkipsNilAndMisses(t *testing.T) {
+	chain := ChainHTTPExtensions(nil, HTTPExtensionFunc(nil))
+	if chain.HandleHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://localhost/ofcm/v1/test", nil)) {
+		t.Fatal("empty chain should miss")
 	}
 }

@@ -74,6 +74,36 @@ type HTTPExtension interface {
 	HandleHTTP(http.ResponseWriter, *http.Request) bool
 }
 
+// HTTPExtensionFunc adapts a route function to HTTPExtension.
+type HTTPExtensionFunc func(http.ResponseWriter, *http.Request) bool
+
+func (f HTTPExtensionFunc) HandleHTTP(w http.ResponseWriter, r *http.Request) bool {
+	if f == nil {
+		return false
+	}
+	return f(w, r)
+}
+
+// ChainHTTPExtensions composes independent extensions on the shared login TLS
+// port. Each extension must return false without writing when its route does not
+// match. The first extension that handles a request stops the chain.
+func ChainHTTPExtensions(extensions ...HTTPExtension) HTTPExtension {
+	filtered := make([]HTTPExtension, 0, len(extensions))
+	for _, extension := range extensions {
+		if extension != nil {
+			filtered = append(filtered, extension)
+		}
+	}
+	return HTTPExtensionFunc(func(w http.ResponseWriter, r *http.Request) bool {
+		for _, extension := range filtered {
+			if extension.HandleHTTP(w, r) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // LoginServer 在专用路由以外保留客户端任意路径登录。
 type LoginServer struct {
 	cfg       config.Gateway
