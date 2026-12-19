@@ -472,8 +472,14 @@ func (s *Server) SessionCount() int64 {
 
 // OnlineUIDs 在线玩家 UID（去重升序，同一玩家的重连会话只算一个；管理后台在线灯用）。
 func (s *Server) OnlineUIDs() []int64 {
+	_, uids := s.OnlineSnapshot()
+	return uids
+}
+
+// OnlineSnapshot 在同一次锁定中读取会话数和去重名单。一个玩家可以有多个会话。
+func (s *Server) OnlineSnapshot() (int64, []int64) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	count := int64(len(s.sessions))
 	out := make([]int64, 0, len(s.sessions))
 	seen := make(map[int64]bool, len(s.sessions))
 	for _, sess := range s.sessions {
@@ -483,6 +489,7 @@ func (s *Server) OnlineUIDs() []int64 {
 		seen[sess.Userid] = true
 		out = append(out, sess.Userid)
 	}
+	s.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
+	return count, out
 }

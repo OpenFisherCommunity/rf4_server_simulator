@@ -18,6 +18,9 @@ func TestOnlineUIDsDedupSortAndSkipAnonymous(t *testing.T) {
 		}
 		srv.sessions[sess.ID] = sess
 	}
+	if count, uids := srv.OnlineSnapshot(); count != 5 || !slices.Equal(uids, []int64{7357, 7358}) {
+		t.Fatalf("snapshot = %d/%v, want 5 sessions and 2 distinct players", count, uids)
+	}
 	if got, want := srv.OnlineUIDs(), []int64{7357, 7358}; !slices.Equal(got, want) {
 		t.Fatalf("online uids = %v, want %v", got, want)
 	}
