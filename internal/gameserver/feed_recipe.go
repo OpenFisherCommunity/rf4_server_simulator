@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"rf4server/internal/proto"
 	"rf4server/internal/store"
@@ -16,6 +17,60 @@ import (
 // 同一投影用于库存读取和制作事务，事务内必须通过 tx 查询。
 type feedRecipeQuery interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+type feedRecipeBatchQuery interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func feedIngredientCategories(ctx context.Context, db feedRecipeQuery, ids []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	batch, ok := db.(feedRecipeBatchQuery)
+	if !ok {
+		for _, id := range ids {
+			var cat int64
+			err := db.QueryRowContext(ctx, `SELECT category FROM item_def WHERE item_id=?`, id).Scan(&cat)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			out[id] = cat
+		}
+		return out, nil
+	}
+	for start := 0; start < len(ids); start += 500 {
+		end := min(start+500, len(ids))
+		part := ids[start:end]
+		marks := make([]string, len(part))
+		args := make([]any, len(part))
+		for i, id := range part {
+			marks[i], args[i] = "?", id
+		}
+		rows, err := batch.QueryContext(ctx, `SELECT item_id, COALESCE(category,0) FROM item_def WHERE item_id IN (`+strings.Join(marks, ",")+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var cat int64
+			if err := rows.Scan(&id, &cat); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = cat
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
 }
 
 func validFeedArray(v *proto.Value, code string, element uint32) bool {
@@ -51,6 +106,19 @@ func feedRecipeMaterials(ctx context.Context, db feedRecipeQuery, guid string) (
 func projectFeedIngredients(ctx context.Context, db feedRecipeQuery, feed *proto.Value, mats, crushedSources []string) error {
 	arrays := []*proto.Value{proto.Args(proto.S("50")), proto.Args(proto.S("52")), proto.Args(proto.S("51"))}
 	seen := make(map[string]bool)
+	categoryIDs := make([]string, 0, len(mats))
+	for _, id := range mats {
+		if id == "" || seen[id] || (id == "crushed_boils" && len(crushedSources) > 0) {
+			continue
+		}
+		seen[id] = true
+		categoryIDs = append(categoryIDs, id)
+	}
+	categories, err := feedIngredientCategories(ctx, db, categoryIDs)
+	if err != nil {
+		return err
+	}
+	seen = make(map[string]bool)
 	for _, id := range mats {
 		if seen[id] {
 			continue
@@ -63,13 +131,9 @@ func projectFeedIngredients(ctx context.Context, db feedRecipeQuery, feed *proto
 			}
 			continue
 		}
-		var cat int64
-		err := db.QueryRowContext(ctx, `SELECT category FROM item_def WHERE item_id=?`, id).Scan(&cat)
-		if errors.Is(err, sql.ErrNoRows) {
+		cat, ok := categories[id]
+		if !ok {
 			continue
-		}
-		if err != nil {
-			return err
 		}
 		var idx int
 		var elem *proto.Value
