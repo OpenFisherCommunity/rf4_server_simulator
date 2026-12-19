@@ -2,7 +2,6 @@ package gameserver
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"math"
 	"sort"
@@ -751,8 +750,8 @@ func (s *Session) Push4_22FightSync(gear string, extraGUIDs []string) {
 // 北海 5 拟饵 + 4 独立钩行）时漏发，客户端搏鱼 ctor 读挂载态判定翻车 →
 // 保持力×0.05 → f0=1 秒脱（docs/搏鱼脱钩根因与修复整体方案-2026-11-13.md §七.1）。
 // 查询/构树失败向上返回错误、由调用方整帧放弃（绝不发缺钩/拟饵树的帧——
-// 那正是秒脱形状）；组件数量为个位数（每 2s 热路径），逐个读物品行可接受，
-// 品类走批量 IN 查询。
+// 那正是秒脱形状）；组件数量为个位数（每 2s 热路径），实例行按 GUID 批量读取，
+// 品类继续走批量 IN 查询。
 func (s *Session) appendFightHookLureTrees(ctx context.Context, items []*proto.Value, gear string) ([]*proto.Value, error) {
 	comps := s.Srv.storedRigComponents(ctx, gear)
 	if len(comps) == 0 {
@@ -794,19 +793,27 @@ func (s *Session) appendFightHookLureTrees(ctx context.Context, items []*proto.V
 			seen[item.Fields[idx].GuidHex()] = true
 		}
 	}
-	rows := make([]*store.Item, 0, len(keys))
-	numIDs := make([]int64, 0, len(keys))
+	candidateGUIDs := make([]string, 0, len(keys))
+	seenCandidates := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
 		comp := comps[key]
 		if comp.GUID == "" || seen[comp.GUID] {
 			continue
 		}
-		// ErrNoRows = 组件引用的物品行不存在（断件重算窗口的悬空引用），
-		// 跳过该组件；其余数据库错误向上返回、整帧放弃。
-		row, rerr := s.Srv.DB.GetItemByGUID(ctx, comp.GUID)
-		if rerr != nil && rerr != sql.ErrNoRows {
-			return nil, rerr
+		if _, ok := seenCandidates[comp.GUID]; ok {
+			continue
 		}
+		seenCandidates[comp.GUID] = struct{}{}
+		candidateGUIDs = append(candidateGUIDs, comp.GUID)
+	}
+	byGUID, rerr := s.Srv.DB.ItemsByGUIDs(ctx, s.Userid, candidateGUIDs)
+	if rerr != nil {
+		return nil, rerr
+	}
+	rows := make([]*store.Item, 0, len(candidateGUIDs))
+	numIDs := make([]int64, 0, len(keys))
+	for _, guid := range candidateGUIDs {
+		row := byGUID[guid]
 		if row == nil || row.UID != s.Userid {
 			continue
 		}
