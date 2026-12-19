@@ -578,6 +578,134 @@ func (d *DB) GetItemDef(ctx context.Context, numericID int64) (*ItemDef, error) 
 	return LookupItemDef(ctx, d.SQL, numericID)
 }
 
+// ItemDefsByNumericIDs 批量读取物品定义。静态库缺失的编号沿用 GetItemDef
+// 的当前玩家目录回退，返回 map 中只包含实际命中的定义。
+func (d *DB) ItemDefsByNumericIDs(ctx context.Context, numericIDs []int64) (map[int64]*ItemDef, error) {
+	out := make(map[int64]*ItemDef, len(numericIDs))
+	if len(numericIDs) == 0 {
+		return out, nil
+	}
+	seen := make(map[int64]struct{}, len(numericIDs))
+	ids := make([]int64, 0, len(numericIDs))
+	for _, id := range numericIDs {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	scope := catalogScope(ctx)
+	for batch := range slices.Chunk(ids, 500) {
+		marks := make([]string, len(batch))
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			marks[i] = "?"
+			args[i] = id
+		}
+		rows, err := d.SQL.QueryContext(ctx, itemDefSelect+"WHERE numeric_id IN ("+strings.Join(marks, ",")+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			def, scanErr := scanItemDef(rows)
+			if scanErr != nil {
+				rows.Close()
+				return nil, scanErr
+			}
+			out[def.NumericID] = def
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+		if scope.catalog == nil {
+			continue
+		}
+		for _, id := range batch {
+			if _, ok := out[id]; ok {
+				continue
+			}
+			def, lookupErr := scope.catalog.ByNumericID(ctx, d.SQL, scope.owner, id)
+			if lookupErr == sql.ErrNoRows {
+				continue
+			}
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			if def != nil {
+				out[id] = def
+			}
+		}
+	}
+	return out, nil
+}
+
+// ItemDefsByItemIDs 批量按 systemID 读取物品定义，并在当前玩家目录中补齐缺项。
+func (d *DB) ItemDefsByItemIDs(ctx context.Context, itemIDs []string) (map[string]*ItemDef, error) {
+	out := make(map[string]*ItemDef, len(itemIDs))
+	if len(itemIDs) == 0 {
+		return out, nil
+	}
+	seen := make(map[string]struct{}, len(itemIDs))
+	ids := make([]string, 0, len(itemIDs))
+	for _, id := range itemIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	scope := catalogScope(ctx)
+	for batch := range slices.Chunk(ids, 500) {
+		marks := make([]string, len(batch))
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			marks[i] = "?"
+			args[i] = id
+		}
+		rows, err := d.SQL.QueryContext(ctx, itemDefSelect+"WHERE item_id IN ("+strings.Join(marks, ",")+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			def, scanErr := scanItemDef(rows)
+			if scanErr != nil {
+				rows.Close()
+				return nil, scanErr
+			}
+			out[def.ItemID] = def
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+		if scope.catalog == nil {
+			continue
+		}
+		for _, id := range batch {
+			if _, ok := out[id]; ok {
+				continue
+			}
+			def, lookupErr := scope.catalog.ByItemID(ctx, d.SQL, scope.owner, id)
+			if lookupErr == sql.ErrNoRows {
+				continue
+			}
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			if def != nil {
+				out[id] = def
+			}
+		}
+	}
+	return out, nil
+}
+
 // ItemDefCategories 批量按 numeric_id 取品类（4/22 搏鱼推送热路径专用）。
 // 树重建一次查询拿全量，调用方禁止逐对象单查；查询不到的 id 不在返回 map 里。
 func (d *DB) ItemDefCategories(ctx context.Context, numericIDs []int64) (map[int64]int64, error) {

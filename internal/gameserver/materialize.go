@@ -37,6 +37,13 @@ const subMountFlag = 1024
 // 数字 id 和状态位来自子定义。子定义缺失或类型被豁免时保持空槽。
 func (s *Server) materializeSubObjects(ctx context.Context, attrs map[string]any, keys []string, hostGUID string, workmanship, durability float64) map[string]*proto.Value {
 	out := map[string]*proto.Value{}
+	type subConfig struct {
+		key   string
+		cfg   map[string]any
+		subID string
+	}
+	configs := make([]subConfig, 0, len(keys))
+	ids := make([]string, 0, len(keys))
 	for _, key := range keys {
 		cfg, _ := attrs[key].(map[string]any)
 		if cfg == nil {
@@ -50,10 +57,19 @@ func (s *Server) materializeSubObjects(ctx context.Context, attrs map[string]any
 		if subUnbuildedKinds[kind] {
 			continue
 		}
-		subDef, err := s.DB.GetItemDefByItemID(ctx, subID)
-		if err != nil || subDef == nil || subDef.NumericID == 0 {
+		configs = append(configs, subConfig{key: key, cfg: cfg, subID: subID})
+		ids = append(ids, subID)
+	}
+	defs, batchErr := s.DB.ItemDefsByItemIDs(ctx, ids)
+	for _, entry := range configs {
+		subDef := defs[entry.subID]
+		if batchErr != nil {
+			subDef, _ = s.DB.GetItemDefByItemID(ctx, entry.subID)
+		}
+		if subDef == nil || subDef.NumericID == 0 {
 			continue // nid 0 是真实物品 ab_tea_can，缺定义一律跳过
 		}
+		key, cfg := entry.key, entry.cfg
 		cls, ok := categoryWireClass[subDef.Category]
 		if !ok {
 			cls = wireClassEntry{fallbackWireClass, fallbackTypeID}

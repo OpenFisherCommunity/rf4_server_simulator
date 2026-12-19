@@ -90,6 +90,15 @@ func TestItemCatalogScopeAndStaticPriority(t *testing.T) {
 		len(c.batches) != 2 || !slices.Equal(c.batches[0], ids[1:500]) || !slices.Equal(c.batches[1], ids[500:]) {
 		t.Fatalf("批量缺项: %v, %v / %v", cats, c.batches, err)
 	}
+	defs, err := db.ItemDefsByNumericIDs(a, []int64{1, 2, 2, 501, 900})
+	if err != nil || len(defs) != 4 || defs[1].ItemID != "native" || defs[2].ItemID != "player-7" ||
+		defs[501].ItemID != "player-7" || defs[900].ItemID != "player-7" {
+		t.Fatalf("批量定义缺项或重复编号处理错误: %+v, %v", defs, err)
+	}
+	byID, err := db.ItemDefsByItemIDs(a, []string{"native", "native"})
+	if err != nil || len(byID) != 1 || byID["native"].NumericID != 1 {
+		t.Fatalf("按 systemID 批量定义错误: %+v, %v", byID, err)
+	}
 	list, err := db.ListItemDefsByCategory(a, 3)
 	if err != nil || len(list) != 2 || list[0].ItemID != "native" || list[1].ItemID != "extra" {
 		t.Fatalf("单连接列表: %+v, %v", list, err)

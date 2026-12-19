@@ -784,6 +784,12 @@ func (s *Server) canonicalizeNestedItemPhysicalFields(ctx context.Context, class
 		}
 	}
 	changed := false
+	type nestedObject struct {
+		obj *proto.Value
+		id  int64
+	}
+	nested := make([]nestedObject, 0, len(objs))
+	ids := make([]int64, 0, len(objs))
 	for _, obj := range objs {
 		if obj == nil || obj.Kind != proto.KindObj {
 			continue
@@ -795,10 +801,22 @@ func (s *Server) canonicalizeNestedItemPhysicalFields(ctx context.Context, class
 		if ni < 0 || ni >= len(obj.Fields) || obj.Fields[ni].Num == nil {
 			continue
 		}
-		def, err := s.DB.GetItemDef(ctx, int64(u64Of(obj.Fields[ni].Num)))
-		if err != nil || def == nil {
+		id := int64(u64Of(obj.Fields[ni].Num))
+		nested = append(nested, nestedObject{obj: obj, id: id})
+		ids = append(ids, id)
+	}
+	defs, batchErr := s.DB.ItemDefsByNumericIDs(ctx, ids)
+	for _, entry := range nested {
+		def := defs[entry.id]
+		if batchErr != nil {
+			// 保持原有的逐项容错语义。批量读取失败时只回退受影响的
+			// 定义查询，不让一个坏的静态行丢掉整棵物品树。
+			def, _ = s.DB.GetItemDef(ctx, entry.id)
+		}
+		if def == nil {
 			continue
 		}
+		obj := entry.obj
 		// 手把节与轴承的显式 0 表示已经磨尽，只有字段缺失才按满耐久初始化；
 		// 轮子其他子件同理（轮体 0 也是真的磨完）。竿坯/导环仍按旧口径用母件耐久补齐。
 		if si := fieldIdxByCS(obj.Class, csDurability); si >= 0 && si < len(obj.Fields) {
