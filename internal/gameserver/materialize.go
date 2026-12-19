@@ -122,8 +122,29 @@ func (s *Server) lureHooks(ctx context.Context, attrs map[string]any, lureGUID s
 		return nil
 	}
 	items := proto.Args(proto.S("60"))
+	ids := make([]string, 0, len(cfgs))
+	for _, raw := range cfgs {
+		cfg, _ := raw.(map[string]any)
+		if cfg == nil {
+			continue
+		}
+		if subID, _ := cfg["nhjofmmmngl"].(string); subID != "" {
+			ids = append(ids, subID)
+		}
+	}
+	defs, batchErr := s.DB.ItemDefsByItemIDs(ctx, ids)
 	for i := range cfgs {
-		obj := s.lureHookAt(ctx, attrs, lureGUID, i, lureFactoryHookKey(i), workmanship, durability)
+		var def *store.ItemDef
+		cfg, _ := cfgs[i].(map[string]any)
+		if cfg != nil {
+			if subID, _ := cfg["nhjofmmmngl"].(string); subID != "" {
+				def = defs[subID]
+				if batchErr != nil {
+					def, _ = s.DB.GetItemDefByItemID(ctx, subID)
+				}
+			}
+		}
+		obj := s.lureHookAtWithDef(ctx, attrs, lureGUID, i, lureFactoryHookKey(i), workmanship, durability, def)
 		if obj != nil {
 			items.Items = append(items.Items, obj)
 		}
@@ -153,6 +174,18 @@ func (s *Server) lureHookAt(ctx context.Context, attrs map[string]any, lureGUID 
 	}
 	subDef, err := s.DB.GetItemDefByItemID(ctx, subID)
 	if err != nil || subDef == nil || subDef.NumericID == 0 {
+		return nil
+	}
+	return s.lureHookAtWithDef(ctx, attrs, lureGUID, i, key, workmanship, durability, subDef)
+}
+
+func (s *Server) lureHookAtWithDef(ctx context.Context, attrs map[string]any, lureGUID string, i int, key string, workmanship, durability float64, subDef *store.ItemDef) *proto.Value {
+	cfgs, _ := attrs["gpoaffnjbdo"].([]any)
+	if i < 0 || i >= len(cfgs) || subDef == nil || subDef.NumericID == 0 {
+		return nil
+	}
+	cfg, _ := cfgs[i].(map[string]any)
+	if cfg == nil {
 		return nil
 	}
 	cls, ok := categoryWireClass[subDef.Category]
