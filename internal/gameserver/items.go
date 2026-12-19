@@ -948,6 +948,13 @@ func (s *Server) rebuildRodWithDef(ctx context.Context, it *store.Item, obj *pro
 	// 出厂部件 f0/f1/f2（attrs: ajkflmejnih/ofpkgghjmmf/ddbadcmdkcl，值是内嵌
 	// 部件定义对象，systemID 在 nhjofmmmngl —— 不能当字符串取）
 	slots := []string{"ajkflmejnih", "ofpkgghjmmf", "ddbadcmdkcl"}
+	factoryIDs := make([]string, 0, len(slots))
+	for _, attr := range slots {
+		if sysID, ok := rodPartSystemID(def, attr); ok && sysID != "" {
+			factoryIDs = append(factoryIDs, sysID)
+		}
+	}
+	factoryDefs, _ := s.DB.ItemDefsByItemIDs(ctx, factoryIDs)
 	for i, attr := range slots {
 		if i >= 3 {
 			break
@@ -963,7 +970,7 @@ func (s *Server) rebuildRodWithDef(ctx context.Context, it *store.Item, obj *pro
 		// 部件以独立子对象重建，GUID 由竿 GUID 和槽名稳定派生。
 		// 状态位必须取竿配置中的基值，不能使用部件独立定义中的装配位，
 		// 否则客户端会拒绝渔轮收线输入。
-		child, cerr := s.buildFactoryChild(ctx, it, sysID, i)
+		child, cerr := s.buildFactoryChildWithDef(ctx, it, sysID, i, factoryDefs[sysID])
 		if cerr != nil || child == nil {
 			continue
 		}
@@ -1077,8 +1084,21 @@ func (s *Server) appendFactoryPartsToRig(ctx context.Context, obj *proto.Value) 
 // 必须在 applyDefAttrs 之后写入，否则会被定义属性覆盖。
 func (s *Server) buildFactoryChild(ctx context.Context, rod *store.Item, sysID string, partIdx int) (*proto.Value, error) {
 	def, err := s.DB.GetItemDefByItemID(ctx, sysID)
-	if err != nil || def == nil {
+	if err != nil {
 		return nil, err
+	}
+	return s.buildFactoryChildWithDef(ctx, rod, sysID, partIdx, def)
+}
+
+// buildFactoryChildWithDef 使用调用方已经批量读取的部件定义，避免每个竿槽
+// 单独查询 item_def。传入 nil 时保留单槽路径的容错行为。
+func (s *Server) buildFactoryChildWithDef(ctx context.Context, rod *store.Item, sysID string, partIdx int, def *store.ItemDef) (*proto.Value, error) {
+	if def == nil {
+		var err error
+		def, err = s.DB.GetItemDefByItemID(ctx, sysID)
+		if err != nil || def == nil {
+			return nil, err
+		}
 	}
 	cls, ok := categoryWireClass[def.Category]
 	if !ok {
