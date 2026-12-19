@@ -475,7 +475,6 @@ func (s *Server) ItemToTree(ctx context.Context, it *store.Item) (*proto.Value, 
 		// 先补齐嵌套子配置，再按定义+条件统一投影物理字段。这里不是“零值兜底”：
 		// 强度、曳力、成色、容器枚举都由权威数据推导，保证发给客户端的树一致。
 		s.materializeInto(ctx, class, def, obj, it.GUID, it.Workmanship, it.Durability)
-		s.canonicalizeItemPhysicalFields(ctx, it, obj.Fields)
 		// 旧 PVA 棒和从旧堆拆出的挂载实例可能仍为零克。只补下发值，不改写原堆。
 		if def.Category == catPVAStick {
 			fillFeedUnitWeight(class, obj.Fields, def)
@@ -484,9 +483,21 @@ func (s *Server) ItemToTree(ctx context.Context, it *store.Item) (*proto.Value, 
 			return nil, err
 		}
 	}
+	// canonicalizeItemPhysicalFields 以前会再次按实例读取同一份定义。
+	// 这里已经完成过一次定义查询，直接复用结果，避免每棵物品树多一次静态库往返。
+	// 定义读取失败时保持旧行为，不进行物理字段投影。
+	if def != nil {
+		s.canonicalizeItemPhysicalFieldsWithDef(ctx, it, obj.Fields, def)
+	}
 	// 鱼竿动态接管（竿上组件/钓组/挂线挂轮必须现算，快照过期会让插槽列表失真）
 	if class == "cnolibojkao" {
-		if err := s.rebuildRod(ctx, it, obj); err != nil {
+		var err error
+		if derr != nil {
+			err = s.rebuildRod(ctx, it, obj)
+		} else {
+			err = s.rebuildRodWithDef(ctx, it, obj, def)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -647,6 +658,18 @@ func (s *Server) canonicalizeItemPhysicalFields(ctx context.Context, it *store.I
 		return false
 	}
 	ctx = s.itemContext(ctx, it.UID)
+	def, _ := s.DB.GetItemDefForItem(ctx, it)
+	return s.canonicalizeItemPhysicalFieldsWithDef(ctx, it, fields, def)
+}
+
+// canonicalizeItemPhysicalFieldsWithDef 与 canonicalizeItemPhysicalFields 相同，
+// 但复用调用方已经读取的物品定义。物品树构造会先用定义补齐嵌套对象，再做物理
+// 字段投影，重复读取同一静态行只会增加 SQLite 往返，不会改变结果。
+func (s *Server) canonicalizeItemPhysicalFieldsWithDef(ctx context.Context, it *store.Item, fields []proto.Field, def *store.ItemDef) bool {
+	if s.DB == nil || it == nil || len(fields) == 0 {
+		return false
+	}
+	ctx = s.itemContext(ctx, it.UID)
 	changed := false
 	class := it.WireClass
 	for _, pair := range []struct {
@@ -674,8 +697,7 @@ func (s *Server) canonicalizeItemPhysicalFields(ctx context.Context, it *store.I
 		}
 	}
 
-	def, err := s.DB.GetItemDefForItem(ctx, it)
-	if err != nil || def == nil {
+	if def == nil {
 		return changed
 	}
 	// 渔轮顶部 f0 是客户端的受力/力度上限，不是传动比。优先使用当前
@@ -893,7 +915,16 @@ func setWireFloat(fields []proto.Field, class string, idx int, v float64) bool {
 // rebuildRod 鱼竿 idx {0,1,2,3,4,5,16,18} 动态重建。
 func (s *Server) rebuildRod(ctx context.Context, it *store.Item, obj *proto.Value) error {
 	def, err := s.DB.GetItemDefForItem(ctx, it)
-	if err != nil {
+	if err != nil || def == nil {
+		return nil // 无定义：保留快照
+	}
+	return s.rebuildRodWithDef(ctx, it, obj, def)
+}
+
+// rebuildRodWithDef 使用已读取的鱼竿定义重建动态槽位，避免 ItemToTree 在同一
+// 次物品树构造中重复查询 item_def。保留 rebuildRod 包装器供其他写入路径使用。
+func (s *Server) rebuildRodWithDef(ctx context.Context, it *store.Item, obj *proto.Value, def *store.ItemDef) error {
+	if def == nil {
 		return nil // 无定义：保留快照
 	}
 	// 出厂部件 f0/f1/f2（attrs: ajkflmejnih/ofpkgghjmmf/ddbadcmdkcl，值是内嵌
