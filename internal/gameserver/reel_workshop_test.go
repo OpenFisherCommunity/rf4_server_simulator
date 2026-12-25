@@ -336,11 +336,10 @@ func TestReelSlipDegradesFrictionWasherByStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh, _ := db.GetItemByGUID(ctx, reel.GUID)
-	// 本体那一格是零件综合：磨掉单次基准的摩擦片，外面只随它的权重微降，
-	// 不会把本体一次性打掉；但它确实会动，不再是“磨件不伤本体”。
-	wantBody := 1 - reelBodyWeightWasher*reelSlipWear
-	if math.Abs(fresh.Durability-wantBody) > 1e-6 {
-		t.Fatalf("首次打滑后本体耐久=%f，应只随摩擦片权重微降", fresh.Durability)
+	// 官服口径：本体那一格 = 主齿轮寿命。摩擦片打滑只烧摩擦片（制动力衰减），
+	// 只要还没烧穿熔断，本体耐久不动。
+	if math.Abs(fresh.Durability-1) > 1e-6 {
+		t.Fatalf("摩擦片打滑不该改变本体耐久（=主齿轮寿命），实得 %f", fresh.Durability)
 	}
 	after, perr := srv.syncReelPerformance(ctx, fresh)
 	if perr != nil {

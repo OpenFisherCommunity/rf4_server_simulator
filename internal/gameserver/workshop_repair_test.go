@@ -394,8 +394,14 @@ func TestWorkshopWornReelDirectReplaceSequence(t *testing.T) {
 			advanceWorkshopTest(t, c)
 		}
 		fresh := mustItem(t, db, reel.GUID)
-		if fresh.Durability >= 1 {
-			t.Fatalf("步骤 %d 不能把仍有磨损的轮体回满", i)
+		if sub == 3 {
+			if fresh.Durability >= 1 {
+				t.Fatalf("步骤 %d 还没换主齿轮，本体不应回满", i)
+			}
+		} else if math.Abs(fresh.Durability-1) > 1e-6 {
+			// 官服口径：本体 = 主齿轮寿命。主齿轮换新后本体回满，
+			// 其余件仍各自带着自己的磨损。
+			t.Fatalf("步骤 %d 换新主齿轮后本体应回满，实得 %v", i, fresh.Durability)
 		}
 		for _, part := range srv.repairPartsOf(ctx, fresh) {
 			want := 1.0

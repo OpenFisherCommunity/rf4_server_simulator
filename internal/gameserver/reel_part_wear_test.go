@@ -167,16 +167,18 @@ func TestFightSettlementWearsPartsAndBody(t *testing.T) {
 		}
 	}
 
-	stored, aggregated := reelBodyFromStore(t, srv, db, ctx, reelGUID)
-	if math.Abs(stored-aggregated) > 1e-6 {
-		t.Fatalf("本体耐久必须等于零件聚合：库里 %.6f 聚合 %.6f", stored, aggregated)
+	// 官服口径：本体 = 主齿轮寿命。摩擦片只烧一半（尚未熔断）不会把本体拉下来，
+	// 本体跟着这 17 秒受力磨损的主齿轮走。
+	stored, body := reelBodyFromStore(t, srv, db, ctx, reelGUID)
+	_, _, gearDurability := srv.reelPartStateFromRow(ctx, afterRow, reelPartCatGear)
+	if math.Abs(body-gearDurability) > 1e-6 {
+		t.Fatalf("本体耐久必须等于主齿轮寿命：本体 %.6f 齿轮 %.6f", body, gearDurability)
+	}
+	if math.Abs(stored-body) > 1e-6 {
+		t.Fatalf("本体耐久必须与主齿轮同步落库：库里 %.6f 齿轮 %.6f", stored, body)
 	}
 	if stored >= 1 {
-		t.Fatalf("烧掉一半摩擦片后本体耐久应下降，实得 %v", stored)
-	}
-	washerLife := washerLifeAfterTest(srv, ctx, afterRow)
-	if stored > washerLife+reelBodyWeakSpotTolerance+1e-6 {
-		t.Fatalf("本体不能比最弱熔断件好太多：本体 %.3f 摩擦片 %.3f", stored, washerLife)
+		t.Fatalf("受力磨损后本体耐久应下降，实得 %v", stored)
 	}
 }
 
@@ -268,14 +270,17 @@ func TestBodyDurabilityNeverRaisedByWear(t *testing.T) {
 	}
 }
 
-// TestReelOilDryIsNotABreakdown 确认轮油只进加权不熔断：油干了整机变差，
-// 但不能直接把轮子判成损坏。
+// TestReelOilDryIsNotABreakdown 确认轮油只反映油况：油干了整机变差，
+// 但本体那一格（=主齿轮寿命）不动，也不会把轮子判成损坏。
 func TestReelOilDryIsNotABreakdown(t *testing.T) {
 	srv, db, ctx, reelGUID, _ := wearReelFixture(t)
 	setReelPartDurabilityForTest(t, srv, db, ctx, reelGUID, reelPartCatOil, 0)
-	_, aggregated := reelBodyFromStore(t, srv, db, ctx, reelGUID)
-	if math.Abs(aggregated-(1-reelBodyWeightOil)) > 1e-6 {
-		t.Fatalf("轮油干涸只应扣掉它自己的权重：聚合 %.6f，期望 %.6f", aggregated, 1-reelBodyWeightOil)
+	_, body := reelBodyFromStore(t, srv, db, ctx, reelGUID)
+	if body <= 0 {
+		t.Fatal("轮油干涸不能把整轮判死")
+	}
+	if math.Abs(body-1) > 1e-6 {
+		t.Fatalf("本体等于主齿轮寿命，轮油干涸不该改变本体：实得 %.6f", body)
 	}
 }
 
@@ -286,11 +291,16 @@ func TestFusePartFailureZeroesBody(t *testing.T) {
 	if _, aggregated := reelBodyFromStore(t, srv, db, ctx, reelGUID); aggregated != 0 {
 		t.Fatalf("熔断件磨光后本体应为 0，实得 %v", aggregated)
 	}
-	// 未磨光但已很弱：本体被最弱短板拉到 短板 + 容差。
+	// 未磨光但已很弱：本体就是齿轮当前寿命，不再额外加容差。
 	setReelPartDurabilityForTest(t, srv, db, ctx, reelGUID, reelPartCatGear, 0.3)
 	_, aggregated := reelBodyFromStore(t, srv, db, ctx, reelGUID)
-	if math.Abs(aggregated-(0.3+reelBodyWeakSpotTolerance)) > 1e-6 {
-		t.Fatalf("本体应被最弱件拉到 %.3f，实得 %.3f", 0.3+reelBodyWeakSpotTolerance, aggregated)
+	if math.Abs(aggregated-0.3) > 1e-6 {
+		t.Fatalf("本体应等于主齿轮寿命 0.3，实得 %.3f", aggregated)
+	}
+	// 熔断件仍然是熔断件：不是齿轮的熔断件归零，本体一样是 0。
+	setReelPartDurabilityForTest(t, srv, db, ctx, reelGUID, reelPartCatBearing, 0)
+	if _, fused := reelBodyFromStore(t, srv, db, ctx, reelGUID); fused != 0 {
+		t.Fatalf("轴承磨光后本体应为 0，实得 %v", fused)
 	}
 }
 
