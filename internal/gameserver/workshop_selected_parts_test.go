@@ -54,7 +54,13 @@ func TestWorkshopRepairOnlySelectedReelPart(t *testing.T) {
 					t.Fatal("所选部件未修好")
 				}
 			}
-			if fresh.Durability >= 1 {
+			if cat == reelPartCatGear {
+				// 官服口径：本体 = 主齿轮寿命。主齿轮修好后本体本该回满，
+				// 其它件还磨着只影响它们各自那一行。
+				if math.Abs(fresh.Durability-1) > 1e-6 {
+					t.Fatalf("修好主齿轮后本体应回满，实得 %v", fresh.Durability)
+				}
+			} else if fresh.Durability >= 1 {
 				t.Fatal("仍有磨损部件时，本体不能直接回满")
 			}
 			p, err := db.GetProfile(ctx, 1000001)

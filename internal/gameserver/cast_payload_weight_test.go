@@ -155,7 +155,7 @@ func TestRigWearKeyFollowsAssemblyCategory(t *testing.T) {
 		catBait:  "bait",
 		catFloat: "float",
 		29:       "default",
-		catReel:  "default",
+		catReel:  "reel",
 	}
 	for slot, want := range cases {
 		if got := wearKey(slot); got != want {
@@ -170,5 +170,8 @@ func TestRigWearKeyFollowsAssemblyCategory(t *testing.T) {
 	}
 	if wearPerCatch[wearKey(catBait)] != 0 {
 		t.Fatal("鱼饵是消耗品，不应按耐久磨损")
+	}
+	if wearPerCatch[wearKey(catReel)] != 0 {
+		t.Fatal("渔轮本体不应按钓获渐进磨损：本体耐久由轮内零件受力聚合")
 	}
 }

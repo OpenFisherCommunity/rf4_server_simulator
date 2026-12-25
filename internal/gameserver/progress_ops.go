@@ -117,6 +117,7 @@ var persistedSlotWearKey = map[int64]string{
 	catLure:  "lure",
 	catBait:  "bait",
 	catFloat: "float",
+	catReel:  "reel",
 }
 
 func (s *Server) wearRigForCatchPersisted(ctx context.Context, rigGUID string) {

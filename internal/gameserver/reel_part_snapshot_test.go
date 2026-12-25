@@ -246,8 +246,8 @@ func TestReelPartSnapshotWorkshop(t *testing.T) {
 			}
 			fresh = assertReelSnapshot(t, srv, reel.GUID, "rgm_ef_spark10021",
 				itemDefF32(washerDef, gearAttrDragMax)*fresh.Workmanship*.4)
-			if math.Abs(fresh.Durability-.55) > 1e-6 {
-				t.Fatalf("remaining worn parts should limit body durability to .55, got %v", fresh.Durability)
+			if math.Abs(fresh.Durability-1) > 1e-6 {
+				t.Fatalf("本体=主齿轮寿命：主齿轮修好后应回满，实得 %v", fresh.Durability)
 			}
 			fs = snapshotFields(t, fresh.FieldsJSON)
 			gear, _ = snapshotPart(t, srv, fs, 52)
