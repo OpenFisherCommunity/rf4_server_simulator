@@ -1270,6 +1270,28 @@ func (s *Server) rigBrokenReelGUID(ctx context.Context, uid int64, rodGUID strin
 	return row.GUID
 }
 
+// rigBrokenLureGUID 返回竿上那枚耐久归零的拟饵 GUID；没有拟饵或拟饵完好时返回空串。
+// 拟饵磨穿后不会从钓组上消失（不像线断了会移除），客户端手里的耐久还是上一份
+// 物品快照，磨穿那一刻它并不知情，仍会直发 14/1/14/2。官服是坏饵直接不能抛竿，
+// 所以 14/1/14/2 都拿这个判定把抛投拦下来。
+func (s *Server) rigBrokenLureGUID(ctx context.Context, uid int64, rodGUID string) string {
+	if s == nil || s.DB == nil || rodGUID == "" || rodGUID == zeroGUID {
+		return ""
+	}
+	lureGUID := s.mountedLureGUID(ctx, rodGUID)
+	if strings.TrimSpace(lureGUID) == "" {
+		return ""
+	}
+	row, err := s.DB.GetItemByGUID(ctx, lureGUID)
+	if err != nil || row == nil || row.UID != uid {
+		return ""
+	}
+	if row.Durability > 0 {
+		return ""
+	}
+	return row.GUID
+}
+
 func (s *Server) storedRigItemGUID(ctx context.Context, rod *store.Item, csName string) (string, error) {
 	if rod == nil {
 		return "", nil
