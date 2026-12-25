@@ -518,6 +518,15 @@ func (s *Server) settlePrimaryOnReelIn(ctx *Ctx, cctx context.Context, st *FishS
 		return false
 	}
 	r.res, r.qualChanges = res, qualChanges
+	// 钓获磨损（拟饵、浮漂）在结算事务里只写了库：客户端手里的耐久还是上一份
+	// 物品快照，磨穿那一刻它自己不知道，会继续发 14/1/14/2（issue #1015
+	// 「只有大退才认」）。这里补推刚磨过的拟饵新树——和扣饵同一个窗口
+	// （14/4 已离开搏鱼态），只推物品子树，不重建竿线全量树。
+	// 注意：客户端游戏内并不显示拟饵损坏（无 HUD 提示、不弹通知），推送只是
+	// 让耐久显示值与服务端一致，别指望它替玩家报警。
+	if lure := s.mountedLureGUID(cctx, gearGUID); lure != "" {
+		ctx.Sess.Push4_22ItemGUIDs([]string{lure})
+	}
 	r.profileTree, _ = s.BuildProfile307W(cctx, uid, s.profileClockBase(cctx, uid))
 	st.mu.Lock()
 	st.LastSkill = res.skillID
