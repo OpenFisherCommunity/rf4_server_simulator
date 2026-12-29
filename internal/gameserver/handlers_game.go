@@ -1016,6 +1016,22 @@ func hCastPrepare(ctx *Ctx) ([]byte, bool) {
 		return nil, false
 	}
 
+	// 拟饵磨穿后拦 14/1：官服是坏饵直接不能抛竿。
+	// 客户端没有「装备损坏」类错误码（回 -3 只会弹「内部错误」），游戏内也不显示
+	// 「拟饵损坏」（HUD 无状态行、磨穿当刻不弹通知，2026-12-25 实测），所以这里
+	// 先推 durability=0 的物品状态 4/22，再静默收尾（空 158）：不发聊天、不回错误码。
+	pushCtx, cancelPush = ctx.Sess.newPushContext()
+	lureGUID := srv.rigBrokenLureGUID(pushCtx, ctx.Sess.Userid, gear)
+	cancelPush()
+	if lureGUID != "" {
+		ctx.Log.Info("14/1 被拒：拟饵已损坏", "rod", shortGUID(gear), "lure", shortGUID(lureGUID))
+		ctx.Sess.Push4_22ItemGUIDs([]string{lureGUID})
+		if body := castReady158(ctx, "", depthCM, 0); body != nil {
+			return body, true
+		}
+		return nil, false
+	}
+
 	// 海杆的 Rod 实例由 4/22 竿线全量树构建；普通纺车杆通常已从库存树
 	// 实例化。海杆没有该对象时，客户端的 RUILoadIndicator 会一直显示 0。
 	if srv.tunableF("marine_full_sync", 0) != 0 && marineRigType(rigType) {
@@ -1094,6 +1110,23 @@ func hCast(ctx *Ctx) ([]byte, bool) {
 	if reelGUID != "" {
 		ctx.Log.Info("14/2 被拒：渔线轮已损坏", "rod", shortGUID(gear), "reel", shortGUID(reelGUID))
 		ctx.ReplyFailure("System.InvalidOperationException", "渔线轮已损坏，请先修理")
+		return nil, true
+	}
+	// 14/1 拦过断饵，客户端仍可能直发 14/2，这里再拦一道：官服坏饵不能抛竿。
+	// 同样先推物品状态 4/22，再静默收尾（空 158）：不发聊天、不回 -3 信封
+	// （那只会弹「内部错误」）。
+	pushCtx, cancelPush = ctx.Sess.newPushContext()
+	lureGUID := srv.rigBrokenLureGUID(pushCtx, ctx.Sess.Userid, gear)
+	cancelPush()
+	if lureGUID != "" {
+		ctx.Log.Info("14/2 被拒：拟饵已损坏", "rod", shortGUID(gear), "lure", shortGUID(lureGUID))
+		ctx.Sess.Push4_22ItemGUIDs([]string{lureGUID})
+		st.mu.Lock()
+		depthCM := st.DepthCM
+		st.mu.Unlock()
+		if body := castReady158(ctx, "", depthCM, 0); body != nil {
+			return body, true
+		}
 		return nil, true
 	}
 	// 低精力通过抛投距离修正体现，不在实际抛投请求中硬拒绝，避免
